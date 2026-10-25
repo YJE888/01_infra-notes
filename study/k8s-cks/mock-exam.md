@@ -1583,3 +1583,434 @@ $ tail -f /var/log/syslog | grep -i kube-apiserver
 2026-10-20T12:50:18.162761+00:00 controlplane kubelet[10609]: E1020 12:50:18.162457   10609 file.go:187] "Could not process manifest file" err="/etc/kubernetes/manifests/kube-apiserver.yaml: couldn't parse as pod(Object 'apiVersion' is missing in '{\"apiVersionTHIS IS VERY ::::\":\"WRONG\",\"kind\":\"Pod\",\"metadata\":{\"annotations\":{\"kubeadm.kubernetes.io/kube-apiserver.advertise-address.endpoint\":\"172.30.1.2:6443\"},\"labels\":{\"component\":\"kube-apiserver\",\"tier\":\"control-plane\"},\"name\":\"kube-apiserver\",\"namespace\":\"kube-system\"},\"spec\":{\"containers\":[{\"command\":[\"kube-apiserver\",\"--advertise-address=172.30.1.2\",\"--allow-privileged=true\",\"--authorization-mode=Node,RBAC\",\"--client-ca-file=/etc/kubernetes/pki/ca.crt\",\"--enable-admission-plugins=NodeRestriction\",\"--enable-bootstrap-token-auth=true\",\"--etcd-cafile=/etc/kubernetes/pki/etcd/ca.crt\",\"--etcd-certfile=/etc/kubernetes/pki/apiserver-etcd-client.crt\",\"--etcd-keyfile=/etc/kubernetes/pki/apiserver-etcd-client.key\",\"--etcd-servers=https://127.0.0.1:2379\",\"--kubelet-client-certificate=/etc/kubernetes/pki/apiserver-kubelet-client.crt\",\"--kubelet-client-key=/etc/kubernetes/pki/apiserver-kubelet-client.key\",\"--kubelet-preferred-address-types=InternalIP,ExternalIP,Hostname\",\"--proxy-client-cert-file=/etc/kubernetes/pki/front-proxy-client.crt\",\"--proxy-client-key-file=/etc/kubernetes/pki/front-proxy-client.key\",\"--requestheader-allowed-names=front-proxy-client\",\"--requestheader-client-ca-file=/etc/kubernetes/pki/front-proxy-ca.crt\",\"--requestheader-extra-headers-prefix=X-Remote-Extra-\",\"--requestheader-group-headers=X-Remote-Group\",\"--requestheader-username-headers=X-Remote-User\",\"--secure-port=6443\",\"--service-account-issuer=https://kubernetes.default.svc.cluster.local\",\"--service-account-key-file=/etc/kubernetes/pki/sa.pub\",\"--service-account-signing-key-file=/etc/kubernetes/pki/sa.key\",\"--service-cluster-ip-range=10.96.0.0/12\",\"--tls-cert-file=/etc/kubernetes/pki/apiserver.crt\",\"--tls-private-key-file=/etc/kubernetes/pki/apiserver.key\"],\"image\":\"registry.k8s.io/kube-apiserver:v1.35.1\",\"imagePullPolicy\":\"IfNotPresent\",\"livenessProbe\":{\"failureThreshold\":8,\"httpGet\":{\"host\":\"172.30.1.2\",\"path\":\"/livez\",\"port\":\"probe-port\",\"scheme\":\"HTTPS\"},\"initialDelaySeconds\":10,\"periodSeconds\":10,\"timeoutSeconds\":15},\"name\":\"kube-apiserver\",\"ports\":[{\"containerPort\":6443,\"name\":\"probe-port\",\"protocol\":\"TCP\"}],\"readinessProbe\":{\"failureThreshold\":3,\"httpGet\":{\"host\":\"172.30.1.2\",\"path\":\"/readyz\",\"port\":\"probe-port\",\"scheme\":\"HTTPS\"},\"periodSeconds\":1,\"timeoutSeconds\":15},\"resources\":{\"requests\":{\"cpu\":\"50m\"}},\"startupProbe\":{\"failureThreshold\":24,\"httpGet\":{\"host\":\"172.30.1.2\",\"path\":\"/livez\",\"port\":\"probe-port\",\"scheme\":\"HTTPS\"},\"initialDelaySeconds\":10,\"periodSeconds\":10,\"timeoutSeconds\":15},\"volumeMounts\":[{\"mountPath\":\"/etc/ssl/certs\",\"name\":\"ca-certs\",\"readOnly\":true},{\"mountPath\":\"/etc/ca-certificates\",\"name\":\"etc-ca-certificates\",\"readOnly\":true},{\"mountPath\":\"/etc/kubernetes/pki\",\"name\":\"k8s-certs\",\"readOnly\":true},{\"mountPath\":\"/usr/local/share/ca-certificates\",\"name\":\"usr-local-share-ca-certificates\",\"readOnly\":true},{\"mountPath\":\"/usr/share/ca-certificates\",\"name\":\"usr-share-ca-certificates\",\"readOnly\":true}]}],\"hostNetwork\":true,\"priority\":2000001000,\"priorityClassName\":\"system-node-critical\",\"securityContext\":{\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"volumes\":[{\"hostPath\":{\"path\":\"/etc/ssl/certs\",\"type\":\"DirectoryOrCreate\"},\"name\":\"ca-certs\"},{\"hostPath\":{\"path\":\"/etc/ca-certificates\",\"type\":\"DirectoryOrCreate\"},\"name\":\"etc-ca-certificates\"},{\"hostPath\":{\"path\":\"/etc/kubernetes/pki\",\"type\":\"DirectoryOrCreate\"},\"name\":\"k8s-certs\"},{\"hostPath\":{\"path\":\"/usr/local/share/ca-certificates\",\"type\":\"DirectoryOrCreate\"},\"name\":\"usr-local-share-ca-certificates\"},{\"hostPath\":{\"path\":\"/usr/share/ca-certificates\",\"type\":\"DirectoryOrCreate\"},\"name\":\"usr-share-ca-certificates\"}]},\"status\":{}}'), please check config file" path="/etc/kubernetes/manifests/kube-apiserver.yaml"
 ...
 ```
+
+# Microservice Vulnerabilities - Manage Kubernetes Secrets
+
+## secret-pod-Access
+
+1. `holy`라는 이름의 Secret을 생성하고, 내용은 `creditcard=1111222233334444`로 함.
+2. `/opt/ks/secret-diver.yaml` 파일로부터 Secret을 생성함.
+
+```bash
+$ k create secret generic holy --from-literal creditcard=1111222233334444
+secret/holy created
+
+$ cat /opt/ks/secret-diver.yaml
+apiVersion: v1
+data:
+  hosts: MTI3LjAuMC4xCWxvY2FsaG9zdAoxMjcuMC4xLjEJaG9zdDAxCgojIFRoZSBmb2xsb3dpbmcgbGluZXMgYXJlIGRlc2lyYWJsZSBmb3IgSVB2NiBjYXBhYmxlIGhvc3RzCjo6MSAgICAgbG9jYWxob3N0IGlwNi1sb2NhbGhvc3QgaXA2LWxvb3BiYWNrCmZmMDI6OjEgaXA2LWFsbG5vZGVzCmZmMDI6OjIgaXA2LWFsbHJvdXRlcnMKMTI3LjAuMC4xIGhvc3QwMQoxMjcuMC4wLjEgaG9zdDAxCjEyNy4wLjAuMSBob3N0MDEKMTI3LjAuMC4xIGNvbnRyb2xwbGFuZQoxNzIuMTcuMC4zNSBub2RlMDEKMTcyLjE3LjAuMjMgY29udHJvbHBsYW5lCg==
+kind: Secret
+metadata:
+  name: diver
+
+$ k apply -f /opt/ks/secret-diver.yaml
+secret/diver created
+
+$ k get secrets diver -o yaml
+apiVersion: v1
+data:
+  hosts: MTI3LjAuMC4xCWxvY2FsaG9zdAoxMjcuMC4xLjEJaG9zdDAxCgojIFRoZSBmb2xsb3dpbmcgbGluZXMgYXJlIGRlc2lyYWJsZSBmb3IgSVB2NiBjYXBhYmxlIGhvc3RzCjo6MSAgICAgbG9jYWxob3N0IGlwNi1sb2NhbGhvc3QgaXA2LWxvb3BiYWNrCmZmMDI6OjEgaXA2LWFsbG5vZGVzCmZmMDI6OjIgaXA2LWFsbHJvdXRlcnMKMTI3LjAuMC4xIGhvc3QwMQoxMjcuMC4wLjEgaG9zdDAxCjEyNy4wLjAuMSBob3N0MDEKMTI3LjAuMC4xIGNvbnRyb2xwbGFuZQoxNzIuMTcuMC4zNSBub2RlMDEKMTcyLjE3LjAuMjMgY29udHJvbHBsYW5lCg==
+kind: Secret
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"hosts":"MTI3LjAuMC4xCWxvY2FsaG9zdAoxMjcuMC4xLjEJaG9zdDAxCgojIFRoZSBmb2xsb3dpbmcgbGluZXMgYXJlIGRlc2lyYWJsZSBmb3IgSVB2NiBjYXBhYmxlIGhvc3RzCjo6MSAgICAgbG9jYWxob3N0IGlwNi1sb2NhbGhvc3QgaXA2LWxvb3BiYWNrCmZmMDI6OjEgaXA2LWFsbG5vZGVzCmZmMDI6OjIgaXA2LWFsbHJvdXRlcnMKMTI3LjAuMC4xIGhvc3QwMQoxMjcuMC4wLjEgaG9zdDAxCjEyNy4wLjAuMSBob3N0MDEKMTI3LjAuMC4xIGNvbnRyb2xwbGFuZQoxNzIuMTcuMC4zNSBub2RlMDEKMTcyLjE3LjAuMjMgY29udHJvbHBsYW5lCg=="},"kind":"Secret","metadata":{"annotations":{},"name":"diver","namespace":"default"}}
+  creationTimestamp: "2026-10-24T15:01:35Z"
+  name: diver
+  namespace: default
+  resourceVersion: "32144"
+  uid: fa719117-2bbc-4a69-ba27-b8f2f2c72587
+type: Opaque
+```
+
+1. 이미지가 `nginx`인 `pod1`이라는 이름의 Pod를 생성함.
+2. Secret `holy`를 환경 변수 `HOLY`로 사용할 수 있게 함(Secret에 저장해둔 값을 Pod 안에서 $HOLY라는 이름으로 읽을 수 있게 만들라)
+3. Secret `diver`를 볼륨으로 마운트함. 파일은 `/etc/diver/hosts` 경로에서 사용 가능해야 함.
+4. 실행 중인 Pod에서 환경 변수와 볼륨 접근을 테스트함.
+
+```bash
+$ export dr="--dry-run=client -o yaml"
+$ k run pod1 --image nginx $dr > pod1.yaml
+
+$ $ cat pod1.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: pod1
+  name: pod1
+spec:
+  volumes:
+    - name: diver
+      secret:
+        secretName: diver
+  containers:
+  - image: nginx
+    name: pod1
+    env:
+    - name: HOLY
+      valueFrom:
+        secretKeyRef:
+          name: holy
+          key: creditcard
+    volumeMounts:
+        - name: diver
+          readOnly: true
+          mountPath: "/etc/diver/"
+          # "/etc/diver/hosts"로 작성 시 hosts가 "디렉토리"가 됨
+          # diver Secret에 hosts 키가 있다는 전제로 "/etc/diver"가 맞음
+```
+
+```text
+mountPath: /etc/diver/hosts  →  실제 파일: /etc/diver/hosts/hosts   (경로가 어긋남)
+mountPath: /etc/diver        →  실제 파일: /etc/diver/hosts         (정답)
+```
+
+## secret-read-secrets
+
+1. Namespace `one`에 생성된 `Opaque` 타입의 Secret들을 조회함.
+2. `/opt/ks/one`이라는 새 파일을 만들고, base64 디코딩된 값들을 그 파일에 저장함. 각 값은 새 줄에 하나씩 저장해야 함.
+
+```bash
+$ k get secrets -n one s1 -o yaml
+apiVersion: v1
+data:
+  data: c2VjcmV0
+kind: Secret
+metadata:
+  creationTimestamp: "2026-10-25T11:28:41Z"
+  name: s1
+  namespace: one
+  resourceVersion: "9463"
+  uid: 29ad2e76-7a03-46ff-b751-71b729b8345b
+type: Opaque
+
+$ k get secrets -n one s1 -o jsonpath='{.data.data}'
+c2VjcmV0
+
+$ k get secrets -n one s1 -o jsonpath='{.data.data}' | base64 -d
+secret
+
+$ k get secrets -n one s2 -o yaml
+apiVersion: v1
+data:
+  data: YWRtaW4=
+kind: Secret
+metadata:
+  creationTimestamp: "2026-10-25T11:28:41Z"
+  name: s2
+  namespace: one
+  resourceVersion: "9466"
+  uid: 1f1a7e7f-d373-49ce-bf8f-52ae5b582ef1
+type: Opaque
+
+$ k get secrets -n one s2 -o jsonpath='{.data.data}'
+YWRtaW4=
+
+$ k get secrets -n one s2 -o jsonpath='{.data.data}' | base64 -d
+admin
+
+$ cat /opt/ks/one
+secret
+admin
+```
+
+1. Namespace `two`에 생성된 `Opaque` 타입의 Secret들을 조회함.
+2. `/opt/ks/two`라는 새 파일을 만들고, base64 디코딩된 값들을 그 파일에 저장함. 각 값은 새 줄에 하나씩 저장해야 함.
+
+```bash
+$ k get secrets -n two -o yaml s3
+apiVersion: v1
+data:
+  data: bmV3c2VjcmV0
+kind: Secret
+metadata:
+  creationTimestamp: "2026-10-25T11:28:41Z"
+  name: s3
+  namespace: two
+  resourceVersion: "9467"
+  uid: 23e7904e-2053-4cdf-91e5-e1e599c0ac87
+type: Opaque
+
+$ k get secrets -n two s3 -o jsonpath='{.data.data}'
+bmV3c2VjcmV0
+
+$ k get secrets -n two s3 -o jsonpath='{.data.data}' | base64 -d
+newsecret
+
+$ k get secrets -n two s3 -o jsonpath='{.data.data}' | base64 -d > /opt/ks/two
+
+$ cat /opt/ks/two
+newsecret
+```
+
+## secret-serviceaccount-pod
+
+Distribute Credentials Securely Using Secrets 페이지 참고
+
+1. 새 Namespace `ns-secure`를 생성하고, 이후의 모든 작업을 그 안에서 수행함.
+2. ServiceAccount `secret-manager`를 생성함.
+3. 원하는 리터럴 내용으로 Secret `sec-a1`을 생성함.
+4. 원하는 파일 내용(예: `/etc/hosts`)으로 Secret `sec-a2`를 생성함.
+
+```bash
+$ k create ns ns-secure
+namespace/ns-secure created
+
+$ k create sa -n ns-secure secret-manager
+serviceaccount/secret-manager created
+
+$ k create secret generic sec-a1 -n ns-secure --from-literal secret=test1
+secret/sec-a1 created
+root@controlplane:~$ k create secret generic sec-a2 -n ns-secure --from-file /etc/hosts
+secret/sec-a2 created
+```
+
+1. Namespace `ns-secure`에 이미지 `httpd:alpine`을 사용하는 Pod `secret-manager`를 생성하며, 이 Pod는 새로 만든 ServiceAccount를 사용함.
+2. Secret `sec-a1`을 환경 변수 `SEC_A1`으로 사용할 수 있게 함.
+3. Secret `sec-a2`를 Pod 안의 `/etc/sec-a2` 경로에 읽기 전용으로 마운트함.
+4. 솔루션이 제대로 동작했는지 검증함.
+
+```bash
+$ k run secret-manager -n ns-secure --image httpd:alpine $dr
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: secret-manager
+  name: secret-manager
+  namespace: ns-secure
+spec:
+  containers:
+  - image: httpd:alpine
+    name: secret-manager
+    resources: {}
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+status: {}
+
+$ k run secret-manager -n ns-secure --image httpd:alpine $dr > secret-manager.yaml
+
+$ cat secret-manager.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: secret-manager
+  name: secret-manager
+  namespace: ns-secure
+spec:
+  serviceAccountName: secret-manager
+  volumes:
+    - name: secret-volume
+      secret:
+        secretName: sec-a2
+  containers:
+  - image: httpd:alpine
+    name: secret-manager
+    env:
+    - name: SEC_A1
+      valueFrom:
+        secretKeyRef:
+          name: sec-a1
+          key: secret
+    volumeMounts:
+      - name: secret-volume
+        readOnly: true
+        mountPath: "/etc/sec-a2"
+
+$ k apply -f secret-manager.yaml
+```
+
+## secret-etcd-encryption
+
+1. `/etc/kubernetes/etcd/ec.yaml` 경로에 `EncryptionConfiguration` 파일을 생성하고, apiserver가 이 파일을 사용하도록 설정함.
+2. provider 중 하나는 `aesgcm` 타입이어야 하며, 비밀번호(키)는 `this-is-very-sec`으로 함. 새로 생성되는 모든 Secret은 이 provider로 암호화되어야 함.
+3. provider 중 하나는 `identity`여야 하며, 기존에 암호화되지 않은 Secret도 계속 읽을 수 있게 함.
+
+```bash
+$ mkdir /etc/kubernetes/etcd
+
+# $ echo "this-is-very-sec"      # 문자열 + 줄바꿈(\n)도 출력
+# dGhpcy1pcy12ZXJ5LXNlYwo=
+
+$ echo -n "this-is-very-sec"   # -n: 줄바꿈 없이 문자열만 출력
+dGhpcy1pcy12ZXJ5LXNlYw==
+
+$ cat /etc/kubernetes/etcd/ec.yaml
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: # 암호화 대상 지정
+      - secrets
+    providers:
+      - aesgcm: # 1번째 → 새 데이터는 이걸로 암호화
+          keys:
+            - name: key1
+              secret: dGhpcy1pcy12ZXJ5LXNlYw==
+      - identity: {}  # 2 번째 → 기존 평문 데이터를 읽기 위한 호환용(identity를 맨 위에 두면 암호화 비활성화와 동일하게 동작함)
+```
+
+kube-apiserver 수정
+
+- `--encryption-provider-config`=<경로> 로 파일을 컨테이너에 hostPath로 마운트
+
+```bash
+$ grep -C2 "# add" /etc/kubernetes/manifests/kube-apiserver.yaml
+    - kube-apiserver
+    - --advertise-address=172.30.1.2
+    - --encryption-provider-config=/etc/kubernetes/etcd/ec.yaml  # add this line
+--
+    volumeMounts:
+    - name: enc                           # add this line
+      mountPath: /etc/kubernetes/etcd      # add this line
+      readOnly: true                      # add this line
+--
+      type: RuntimeDefault
+  volumes:
+  - name: enc                             # add this line
+    hostPath:                             # add this line
+      path: /etc/kubernetes/etcd          # add this line
+      type: DirectoryOrCreate             # add this line
+
+# apiserver 재시작
+$ ps -ef | grep api
+root        2239    2083  1 08:22 ?        00:04:56 kube-apiserver --advertise-address=172.30.1.2 --allow-privileged=true --authorization-mode=Node,RBAC --client-ca-file=/etc/kubernetes/pki/ca.crt --enable-admission-plugins=NodeRestriction --enable-boo
+
+$ kill -9 2239
+
+$ systemctl restart kubelet
+
+$ ps -ef | grep api
+root       10820   10772 25 12:43 ?        00:00:01 kube-apiserver --advertise-address=172.30.1.2 --encryption-provider-config=/etc/kubernetes/etcd/ec.yaml --allow-privil
+```
+
+1. Namespace `one`에 있는 모든 기존 Secret을 새 provider를 사용해 암호화함.
+2. Namespace `two`에 있는 모든 기존 Secret을 새 provider를 사용해 암호화함.
+3. Namespace `three`에 있는 모든 기존 Secret을 새 provider를 사용해 암호화함.
+
+```bash
+$ k get secrets -n one
+NAME   TYPE     DATA   AGE
+s1     Opaque   1      41m
+s2     Opaque   1      41m
+
+$ k get secrets -n one -o yaml
+apiVersion: v1
+items:
+- apiVersion: v1
+  data:
+    data: c2VjcmV0
+  kind: Secret
+  metadata:
+    creationTimestamp: "2026-10-25T12:14:27Z"
+    name: s1
+    namespace: one
+    resourceVersion: "27786"
+    uid: 17ccf3f5-0785-4a18-b521-552c7eeeee67
+  type: Opaque
+- apiVersion: v1
+  data:
+    data: YWRtaW4=
+  kind: Secret
+  metadata:
+    creationTimestamp: "2026-10-25T12:14:27Z"
+    name: s2
+    namespace: one
+    resourceVersion: "27789"
+    uid: f3fc9b99-e177-46ea-bfb5-39a7bc8f41f6
+  type: Opaque
+kind: List
+metadata:
+  resourceVersion: ""
+
+$ echo -n "c2VjcmV0" | base64 -d
+secret
+
+$ ETCDCTL_API=3 etcdctl --cert /etc/kubernetes/pki/apiserver-etcd-client.crt --key /etc/kubernetes/pki/apiserver-etcd-client.key --cacert /etc/kubernetes/pki/etcd/ca.crt get /registry/secrets/one/s1
+
+/registry/secrets/one/s1
+k8s # 평문
+
+
+v1Secret # 평문
+
+s1one"*$17ccf3f5-0785-4a18-b521-552c7eeeee672aB
+kubectl-createUpdatevFieldsV1:-
++{"f:data":{".":{},"f:data":{}},"f:type":{}}B
+datasecretOpaque" # 평문
+
+$ k get secrets -n one -o yaml | k replace -f -
+secret/s1 replaced
+secret/s2 replaced
+
+$ ETCDCTL_API=3 etcdctl --cert /etc/kubernetes/pki/apiserver-etcd-client.crt --key /etc/kubernetes/pki/apiserver-etcd-client.key --cacert /etc/kubernetes/pki/etcd/ca.crt get /registry/secrets/one/s1
+/registry/secrets/one/s1
+Ѫ:EVoR^Q{-y- # 암호화
+$:t:enc:aesg_nENQ:key1:vzՏBSO6a˾c)~2+߆1M7Myb # 암호화
+sojtI$G{Q!ImjEsZU|(я|&/
+
+$ k get secrets -n two -o yaml | k replace -f -
+secret/secret1 replaced
+secret/secret2 replaced
+
+$ k get secrets -n three -o yaml | k replace -f -
+secret/con1 replaced
+secret/con2 replaced
+```
+
+# Microservice Vulnerabilities - Container Runtime Sandboxes
+
+## sandbox-gvisor
+
+# Microservice Vulnerabilities - OS Level Security Domains
+
+## privileged-containers
+
+## privilege-escalation-containers
+
+# Supply Chain Security - Image Footprint
+
+## container-image-footprint-user
+
+## container-hardening
+
+# Supply Chain Security - Static Analysis
+
+## static-manual-analysis-k8s
+
+## static-manual-analysis-docker
+
+# Supply Chain Security - Image Vulnerability Scanning
+
+## image-Vulnerability-scanning-trivy
+
+# Supply Chain Security - Secure Supply Chain
+
+## image-policy-webhook-Setup
+
+## image-use-digest
+
+# Runtime Security - Behavioral Analytics at host and container level
+
+## syscall-activity-strace
+
+## falco-change-rule
+
+# Runtime Security - Immutability of containers at runtime
+
+## Immutability-readonly-fs
+
+# Runtime Security - Auditing
+
+## Auditing-enable-audit-logs
+
+# System Hardening - Kernel Hardening Tools
+
+## apparmor
+
+# System Hardening - Reduce Attack Surface
+
+## system-hardening-close-open-ports
+
+## system-hardening-manage-packages
