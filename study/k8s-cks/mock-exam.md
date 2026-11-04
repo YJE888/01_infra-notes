@@ -1963,23 +1963,742 @@ secret/con2 replaced
 
 ## sandbox-gvisor
 
+Node `node01`에 gVisor를 설치하고, containerd가 이를 사용하도록 설정해야 함.
+모든 설정을 해주는 설치 스크립트 `/root/gvisor-install.sh`가 있으며, 이를 Node `node01`에서 실행함.
+
+```bash
+scp gvisor-install.sh node01:/root
+ssh node01
+./gvisor-install.sh
+systemctl status kubelet
+```
+
+이제 gVisor가 설정되었을 것이므로, 이를 위한 새 RuntimeClass를 생성함.
+그런 다음 이미지 `nginx:1.21.5-alpine`을 사용하는 `sec`라는 이름의 새 Pod를 생성함.
+Pod 안에서 `dmesg`를 실행하여 설정을 검증함.
+
+```bash
+root@controlplane:~$ cat runtimeclass.yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+
+root@controlplane:~$ k run sec --image nginx:1.21.5-alpine $dr > sec.yaml
+
+root@controlplane:~$ cat sec.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: sec
+  name: sec
+spec:
+  runtimeClassName: gvisor
+  containers:
+  - image: nginx:1.21.5-alpine
+    name: sec
+
+root@controlplane:~$ k get pods -o wide
+NAME   READY   STATUS    RESTARTS   AGE     IP             NODE     NOMINATED NODE   READINESS GATES
+sec    1/1     Running   0          3m14s   192.168.1.76   node01   <none>           <none>
+
+# 검증
+root@controlplane:~$ k exec sec -- dmesg
+[   0.000000] Starting gVisor...
+[   0.141339] Checking naughty and nice process list...
+[   0.204220] Granting licence to kill(2)...
+[   0.683047] Reading process obituaries...
+[   0.972370] Accelerating teletypewriter to 9600 baud...
+[   1.342552] Gathering forks...
+[   1.694114] Constructing home...
+[   2.001566] Searching for needles in stacks...
+[   2.001904] Forking spaghetti code...
+[   2.214165] Moving files to filing cabinet...
+[   2.294472] Generating random numbers by fair dice roll...
+[   2.336523] Setting up VFS...
+[   2.482077] Setting up FUSE...
+[   2.857812] Ready!
+```
+
 # Microservice Vulnerabilities - OS Level Security Domains
 
 ## privileged-containers
 
+이미지 `nginx:alpine`을 사용하는 `prime`이라는 이름의 Pod를 생성함.
+컨테이너는 `privileged`로 실행되어야 함.
+Pod 안에 iptables를 설치함 (`apk add iptables`).
+`iptables -L`을 사용하여 권한(capabilities)을 테스트함.
+
+```bash
+$ k run prime --image nginx:alpine $dr > prime.yaml
+
+$ cat prime.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: prime
+  name: prime
+spec:
+  containers:
+  - image: nginx:alpine
+    name: prime
+    securityContext:
+      privileged: true
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+
+$ alias ka='kubectl apply -f'
+$ ka prime.yaml
+pod/prime created
+
+# pod 내부에서 iptables 설치
+$ k exec -it prime -- sh
+/ # apk add iptables
+(1/4) Installing libmnl (1.0.5-r2)
+(2/4) Installing libnftnl (1.3.1-r0)
+(3/4) Installing libxtables (1.8.13-r0)
+(4/4) Installing iptables (1.8.13-r0)
+Executing busybox-1.37.0-r31.trigger
+OK: 61.8 MiB in 76 packages
+/ # iptables -L
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination
+
+Chain FORWARD (policy ACCEPT)
+target     prot opt source               destination
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination
+```
+
+`/application/sts.yaml`에 기존 StatefulSet yaml이 있음.
+이 StatefulSet은 privileged로 실행되어야 하지만, 적용(apply)할 수 없는 것으로 보임.
+문제를 수정하고 StatefulSet을 생성함.
+
+```bash
+$ cat /application/sts.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: habanero
+spec:
+  selector:
+    matchLabels:
+      app: habanero
+  serviceName: habanero
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: habanero
+    spec:
+      securityContext:
+        privileged: true
+      containers:
+        - name: habanero
+          image: nginx:alpine
+          command:
+            - sh
+            - -c
+            - apk add iptables && sleep 1d
+
+# Pod 레벨 securityContext(PodSecurityContext)에는 privileged 필드가 없음
+# 컨테이너 레벨(containers[].securityContext)에만 존재함
+$ ka /application/sts.yaml
+Error from server (BadRequest): error when creating "/application/sts.yaml": StatefulSet in version "v1" cannot be handled as a StatefulSet: strict decoding error: unknown field "spec.template.spec.securityContext.privileged"
+
+$ cat /application/sts.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: habanero
+spec:
+  selector:
+    matchLabels:
+      app: habanero
+  serviceName: habanero
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: habanero
+    spec:
+      containers:
+        - name: habanero
+          securityContext:
+            privileged: true
+          image: nginx:alpine
+          command:
+            - sh
+            - -c
+            - apk add iptables && sleep 1d
+
+$ ka /application/sts.yaml
+statefulset.apps/habanero created
+$ k get pods
+NAME         READY   STATUS    RESTARTS   AGE
+habanero-0   1/1     Running   0          4s
+```
+
 ## privilege-escalation-containers
+
+`logger`라는 Deployment가 있으며, 이 Deployment는 `NoNewPrivs` 플래그를 계속 출력함.
+이 Deployment의 Pod들이 권한 상승(Privilege Escalation)이 비활성화된 상태로 실행되도록 함.
+로그에서 해당 필드의 변경을 확인할 수 있어야 함.
+
+```bash
+$ k get deployments.apps
+NAME     READY   UP-TO-DATE   AVAILABLE   AGE
+logger   3/3     3            3           8m11s
+
+$ k logs deployments/logger -f | head
+Found 3 pods, using pod/logger-b856f958-2hcqk
+NoNewPrivs:     0
+NoNewPrivs:     0
+NoNewPrivs:     0
+
+$ k get deployments.apps logger -o yaml > logger.yaml
+
+$ cat logger.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+...
+  name: logger
+spec:
+  template:
+    metadata:
+      labels:
+        app: logger
+    spec:
+      containers:
+      - command:
+        - sh
+        - -c
+        - while true; do cat /proc/1/status | grep NoNewPrivs; sleep 1; done
+        image: bash:5.0.18-alpine3.14
+        name: httpd
+        securityContext:
+          allowPrivilegeEscalation: false
+...
+```
 
 # Supply Chain Security - Image Footprint
 
 ## container-image-footprint-user
 
+`/opt/ks/Dockerfile` 경로에 주어진 Dockerfile이 있음.
+Docker를 사용하여 다음을 수행함:
+
+- 해당 Dockerfile로 `base-image`라는 이름의 이미지를 빌드함.
+- 그 이미지로 `c1`이라는 이름의 컨테이너를 실행함.
+- 컨테이너 안에서 `sleep` 프로세스가 어떤 사용자로 실행되고 있는지 확인함.
+
+```bash
+$ cd /opt/ks/
+
+$ cat Dockerfile
+FROM alpine:3.12.3
+RUN adduser -D -g '' appuser
+CMD sh -c 'sleep 1d'
+
+$ docker build -t base-image .
+
+$ docker images base-image
+                                                                       i Info →   U  In Use
+IMAGE               ID             DISK USAGE   CONTENT SIZE   EXTRA
+base-image:latest   420d51d9489c       5.58MB             0B
+
+$ docker run --name c1 -d base-image
+6e7b6ba0b4d7ce8363b88a954bc9de03b4955c8403fd41024ea1c29a016fcf30
+
+$ docker exec c1 ps
+PID   USER     TIME  COMMAND
+    1 root      0:00 sleep 1d
+    7 root      0:00 ps
+```
+
+- Dockerfile `/opt/ks/Dockerfile`을 수정하여 프로세스가 `appuser` 사용자로 실행되도록 함.
+- 변경 사항을 반영하여 이미지 `base-image`를 업데이트함.
+- 그 이미지로 새 컨테이너 `c2`를 생성함.
+
+```bash
+$ cd /opt/ks
+
+$ cat Dockerfile
+FROM alpine:3.12.3
+RUN adduser -D -g '' appuser
+USER appuser
+CMD sh -c 'sleep 1d'
+
+$ docker build -t base-image .
+$ docker images base-image
+                                                                       i Info →   U  In Use
+IMAGE               ID             DISK USAGE   CONTENT SIZE   EXTRA
+base-image:latest   1f23cc92578f       5.58MB             0B
+
+$ docker exec 58962236aae9 ps
+PID   USER     TIME  COMMAND
+    1 appuser   0:00 sleep 1d
+    7 appuser   0:00 ps
+```
+
 ## container-hardening
+
+`/root/image/Dockerfile` 경로에 Dockerfile이 있음.
+상상의 API에 비밀 토큰을 사용해 `curl` 호출을 시도하는 간단한 컨테이너이며, 호출은 `404`가 나지만 괜찮음.
+
+1. 베이스 이미지에 특정 버전 `20.04`를 사용함.
+2. `apt-get`의 레이어 캐시 문제를 제거함.
+3. 하드코딩된 비밀 값 `2e064aad-3a90–4cde-ad86–16fad1f8943e`를 제거함. 비밀 값은 런타임에 환경 변수 `TOKEN`으로 컨테이너에 전달되어야 함.
+4. `podman exec`, `docker exec`, `kubectl exec`로 `bash`를 사용해 컨테이너에 들어갈 수 없게 만듦.
+
+다음 방법으로 이미지를 빌드할 수 있음.
+
+```bash
+cd /root/image
+podman build .
+```
+
+```bash
+$ cd /root/image/
+$ cat Dockerfile
+```
+
+```Dockerfile
+FROM ubuntu
+RUN apt-get update
+RUN apt-get -y install curl
+ENV URL https://google.com/this-will-fail?secret-token=
+CMD ["sh", "-c", "curl --head $URL=2e064aad-3a90-4cde-ad86-16fad1f8943e"]
+```
+
+```bash
+$ cat Dockerfile
+```
+
+```Dockerfile
+FROM ubuntu:20.04
+RUN apt-get update && apt-get -y install curl
+ENV URL https://google.com/this-will-fail?secret-token=
+CMD ["sh", "-c", "curl --head $URL$TOEKN"]
+```
+
+```bash
+$ podman build .
+```
 
 # Supply Chain Security - Static Analysis
 
 ## static-manual-analysis-k8s
 
+`/root/apps/app1-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+# cat app1-30b5eba5.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod
+spec:
+  containers:
+  - name: main
+    image: alpine
+    command: ["/bin/sleep", "999999"]
+    securityContext:
+      readOnlyRootFilesystem: true
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+
+# cat app1-510d6362.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod
+spec:
+  containers:
+  - name: main
+    image: alpine
+    command: ["/bin/sleep", "999999"]
+    livenessProbe:
+      exec:
+        command:
+        - cat
+        - /tmp/healthy
+      initialDelaySeconds: 5
+      periodSeconds: 5
+```
+
+```bash
+$ mv app1-510d6362.yaml /root/insecure/
+```
+
+- 보안 관점에서는 readOnlyRootFilesystem: true가 없는 510d6362가 덜 안전
+
+`/root/apps/app2-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+# cat app2-b917e60e.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        securityContext:
+          capabilities:
+            drop: []
+          allowPrivilegeEscalation: true
+        image: httpd
+        readinessProbe:
+          exec:
+            command:
+            - cat
+            - /tmp/healthy
+          initialDelaySeconds: 5
+          periodSeconds: 5
+
+# cat app2-f720cbb4.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+  labels:
+    app: nginx
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+      - name: nginx
+        image: nginx:1.21.6
+        ports:
+        - containerPort: 80
+```
+
+```bash
+$ mv app2-b917e60e.yaml /root/insecure/
+```
+
+- allowPrivilegeEscalation true (명시적으로 허용)
+- capabilities.drop [] (빈 목록, 아무것도 안 뺌)
+- 이미지 태그 httpd (태그 없음 = latest)
+
+`/root/apps/app3-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+cat app3-819f4686.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx
+  labels:
+    app: nginx
+spec:
+  ports:
+  - port: 80
+    name: web
+  clusterIP: None
+  selector:
+    app: nginx
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: web
+spec:
+  selector:
+    matchLabels:
+      app: nginx
+  serviceName: "nginx"
+  replicas: 3
+  minReadySeconds: 10
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+      - name: nginx
+        image: registry.k8s.io/nginx-slim:0.8
+        ports:
+        - containerPort: 80
+          name: web
+        volumeMounts:
+        - name: www
+          mountPath: /usr/share/nginx/html
+        readinessProbe:
+          httpGet:
+            scheme: HTTPS
+            path: /index.html
+            port: 8443
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        startupProbe:
+          httpGet:
+            scheme: HTTPS
+            path: /index.html
+            port: 8443
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        securityContext:
+          privileged: true
+        livenessProbe:
+          httpGet:
+            scheme: HTTPS
+            path: /index.html
+            port: 8443
+          initialDelaySeconds: 10
+          periodSeconds: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: www
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      storageClassName: "my-storage-class"
+      resources:
+        requests:
+          storage: 1Gi
+
+# cat app3-905fe637.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql-set
+spec:
+  selector:
+    matchLabels:
+      app: mysql
+  serviceName: "mysql"
+  replicas: 3
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+      - name: mysql
+        image: mysql:5.7
+        ports:
+        - containerPort: 3306
+        volumeMounts:
+        - name: mysql-store
+          mountPath: /var/lib/mysql
+        securityContext:
+          privileged: false
+        env:
+          - name: MYSQL_ROOT_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: mysql-password
+                key: MYSQL_ROOT_PASSWORD
+        readinessProbe:
+          tcpSocket:
+            port: 3306
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        startupProbe:
+          tcpSocket:
+            port: 3306
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 3306
+          initialDelaySeconds: 10
+          periodSeconds: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: mysql-store
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: "linode-block-storage-retain"
+      resources:
+        requests:
+          storage: 5Gi
+```
+
+```bash
+$ mv app3-905fe637.yaml /root/insecure/
+```
+
+- app3-819f4686.yaml (nginx)
+  - privileged: **true**
+  - 시크릿 처리: 해당 없음
+  - 이미지: nginx-slim:0.8 (구버전, 태그는 고정)
+  - 프로브, 볼륨, replicas: 보안과 무관
+
+- app3-905fe637.yaml (mysql)
+  - privileged: false
+  - 시크릿 처리: secretKeyRef로 안전하게 주입
+  - 이미지: mysql:5.7 (구버전, 태그는 고정)
+  - 프로브, 볼륨, replicas: 보안과 무관
+
 ## static-manual-analysis-docker
+
+`/root/apps/app1-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+# cat app1-214422c7-Dockerfile
+FROM ubuntu
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y golang-go
+COPY app.go .
+RUN CGO_ENABLED=0 go build app.go
+FROM alpine
+COPY --from=0 /app .
+CMD ["./app"]
+
+# cat app1-9df32ce3-Dockerfile
+FROM ubuntu
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y golang-go
+COPY app.go .
+RUN CGO_ENABLED=0 go build app.go
+CMD ["./app"]
+```
+
+```bash
+$ mv /root/apps/app1-9df32ce3-Dockerfile /root/insecure
+```
+
+- app1-214422c7-Dockerfile
+  - 빌드 방식: **멀티스테이지** (빌드 단계 + 최종 단계)
+  - 최종 이미지: alpine (경량)
+  - 최종 이미지에 golang-go/컴파일러: 없음
+  - 최종 이미지에 소스(app.go): 없음
+  - 베이스 태그: ubuntu, alpine (둘 다 태그 없음)
+  - USER 지시어: 없음 (root)
+
+- app1-9df32ce3-Dockerfile
+  - 빌드 방식: 단일 스테이지
+  - 최종 이미지: ubuntu (빌드 도구 포함)
+  - 최종 이미지에 golang-go/컴파일러: **남아 있음**
+  - 최종 이미지에 소스(app.go): **남아 있음**
+  - 베이스 태그: ubuntu (태그 없음)
+  - USER 지시어: 없음 (root)
+
+`/root/apps/app2-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+# cat app2-2782517e-Dockerfile
+FROM ubuntu:20.04
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y golang-go=2:1.13~1ubuntu2
+COPY app.go .
+RUN CGO_ENABLED=0 go build app.go
+FROM alpine:3.12.0
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup -h /home/appuser
+COPY --from=0 /app /home/appuser/
+USER appuser
+CMD ["/home/appuser/app"]
+
+# cat app2-5cde5c3d-Dockerfile
+FROM ubuntu
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y golang-go
+COPY app.go .
+RUN CGO_ENABLED=0 go build app.go
+FROM alpine:3.11.6
+COPY --from=0 /app .
+CMD ["./app"]
+```
+
+```bash
+mv /root/apps/app2-5cde5c3d-Dockerfile /root/insecure
+```
+
+- app2-2782517e-Dockerfile
+  - 빌드 방식: 멀티스테이지
+  - 빌드 단계 베이스: ubuntu:20.04 (버전 고정)
+  - 패키지 버전: golang-go=2:1.13~1ubuntu2 (고정)
+  - 최종 이미지: alpine:3.12.0
+  - 비root 사용자: **USER appuser** (전용 사용자 생성)
+
+- app2-5cde5c3d-Dockerfile
+  - 빌드 방식: 멀티스테이지
+  - 빌드 단계 베이스: ubuntu (태그 없음 = latest)
+  - 패키지 버전: golang-go (고정 안 함)
+  - 최종 이미지: alpine:3.11.6 (더 오래됨)
+  - 비root 사용자: **없음 (root로 실행)**
+
+`/root/apps/app3-*` 파일들에 대해 보안 관점에서 수동 정적 분석을 수행함.
+보안이 더 취약한 파일을 `/root/insecure`로 이동함.
+
+```yaml
+# cat app3-1c8650b1-Dockerfile
+FROM ubuntu
+COPY my.cnf /etc/mysql/conf.d/my.cnf
+COPY mysqld_charset.cnf /etc/mysql/conf.d/mysqld_charset.cnf
+RUN apt-get update && \
+    apt-get -yq install mysql-server-5.6 &&
+COPY import_sql.sh /import_sql.sh
+COPY run.sh /run.sh
+RUN /etc/register.sh $SECRET_TOKEN
+EXPOSE 3306
+CMD ["/run.sh"]
+
+# cat app3-4049a117-Dockerfile
+FROM ubuntu
+COPY my.cnf /etc/mysql/conf.d/my.cnf
+COPY mysqld_charset.cnf /etc/mysql/conf.d/mysqld_charset.cnf
+RUN apt-get update && \
+    apt-get -yq install mysql-server-5.6 &&
+COPY import_sql.sh /import_sql.sh
+COPY run.sh /run.sh
+RUN echo $SECRET_TOKEN > /tmp/token
+RUN /etc/register.sh /tmp/token
+RUN rm /tmp/token
+EXPOSE 3306
+CMD ["/run.sh"]
+```
+
+```bash
+$ mv /root/apps/app3-4049a117-Dockerfile /root/insecure
+```
+
+- app3-1c8650b1-Dockerfile
+  - 시크릿 처리: `RUN /etc/register.sh $SECRET_TOKEN` (인자로 전달)
+  - 토큰 파일 기록: 없음
+  - 나머지: 동일
+
+- app3-4049a117-Dockerfile
+  - 시크릿 처리: `echo $SECRET_TOKEN > /tmp/token` → 사용 → `rm /tmp/token`
+  - 다른 RUN에서 삭제하면 이미지에서 사라지지 않음
+    - 같은 RUN 안에서 생성과 삭제를 &&로 묶었다면 레이어에 남지 않지만, 여기서는 별도 RUN이라 남게 됨
+  - 토큰 파일 기록: **있음 (이미지 레이어에 남음)**
+  - 나머지: 동일
 
 # Supply Chain Security - Image Vulnerability Scanning
 
