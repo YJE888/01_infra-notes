@@ -612,7 +612,7 @@ $ kube-bench run --targets master --check 1.3.2
 `kube-bench`를 사용하여 1.1.19 항목의 상태가 PASS인지 확인하세요.
 
 ```bash
-root@controlplane:~$ kube-bench run --targets master --check 1.1.19
+$ kube-bench run --targets master --check 1.1.19
 [INFO] 1 Control Plane Security Configuration
 [INFO] 1.1 Control Plane Node Configuration Files
 [FAIL] 1.1.19 Ensure that the Kubernetes PKI directory and file ownership is set to root:root (Automated)
@@ -2704,32 +2704,893 @@ $ mv /root/apps/app3-4049a117-Dockerfile /root/insecure
 
 ## image-Vulnerability-scanning-trivy
 
+`trivy`를 사용하여:
+Namespace `applications`와 `infra`에 있는 이미지들을 스캔하여 취약점 `CVE-2021-28831`과 `CVE-2016-9841`을 찾음.
+이 취약점 중 하나라도 포함하고 있는 Deployment들을 `0`으로 스케일 다운함.
+
+```bash
+$ k get deployments.apps -n applications
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web1   2/2     2            2           12m
+web2   1/1     1            1           12m
+
+$ k get deployments.apps -n applications web1 -o yaml | grep -i image:
+      - image: nginx:1.19.1-alpine-perl
+$ k get deployments.apps -n applications web2 -o yaml | grep -i image:
+      - image: nginx:1.20.2-alpine
+
+$ k get deployments.apps -n infra
+NAME      READY   UP-TO-DATE   AVAILABLE   AGE
+inf-hjk   3/3     3            3           13m
+
+$ k get deployments.apps -n infra inf-hjk -o yaml | grep -i image:
+      - image: httpd:2.4.39-alpine
+
+$ trivy image nginx:1.19.1-alpine-perl | grep -i CVE-2021-28831
+| busybox      | CVE-2021-28831   |          | 1.31.1-r9         | 1.31.1-r10    | busybox: invalid free or segmentation |
+|              |                  |          |                   |               | -->avd.aquasec.com/nvd/cve-2021-28831 |
+| ssl_client   | CVE-2021-28831   | HIGH     | 1.31.1-r9         | 1.31.1-r10    | busybox: invalid free or segmentation |
+|              |                  |          |                   |               | -->avd.aquasec.com/nvd/cve-2021-28831 |
+
+$ trivy image nginx:1.19.1-alpine-perl | grep -i CVE-2016-9841
+
+# scale down
+$ k scale deployment -n applications web1 --replicas 0
+deployment.apps/web1 scaled
+
+$ trivy image nginx:1.20.2-alpine | grep -i CVE-2021-28831
+$ trivy image nginx:1.20.2-alpine | grep -i CVE-2016-9841
+
+$ trivy image httpd:2.4.39-alpine | grep -i CVE-2021-28831
+| busybox                 | CVE-2021-28831   |          | 1.30.1-r2         | 1.30.1-r5     | busybox: invalid free or segmentation |
+|                         |                  |          |                   |               | -->avd.aquasec.com/nvd/cve-2021-28831 |
+| ssl_client              | CVE-2021-28831   | HIGH     | 1.30.1-r2         | 1.30.1-r5     | busybox: invalid free or segmentation |
+|                         |                  |          |                   |               | -->avd.aquasec.com/nvd/cve-2021-28831 |
+$ trivy image httpd:2.4.39-alpine | grep -i CVE-2016-9841
+
+$ k scale deployment -n infra --replicas 0 inf-hjk
+deployment.apps/inf-hjk scaled
+```
+
 # Supply Chain Security - Secure Supply Chain
 
 ## image-policy-webhook-Setup
 
+ImagePolicyWebhook 설정이 반쯤 완료된 상태이며, 이를 완성함:
+설정 디렉토리는 `/etc/kubernetes/policywebhook`이며, `admission_config.json`과 `kubeconf` 같은 파일들이 있음.
+
+- `admission_config.json`이 올바른 kubeconfig를 가리키도록 함.
+- `allowTTL`을 100으로 설정함.
+- 외부 서비스에 접근할 수 없는 경우 모든 Pod 생성이 차단되어야 함.
+- 외부 서비스는 향후 `https://localhost:1234`에서 접근 가능해질 예정임. 이에 맞게 kubeconf를 구성함. 아직 존재하지 않으므로, 그때까지는 어떤 Pod도 생성할 수 없어야 함.
+- apiserver에 올바른 admission 플러그인을 등록함.
+
+```bash
+$ pwd
+/etc/kubernetes/policywebhook
+
+$ ls
+admission_config.json  apiserver-client-cert.pem  apiserver-client-key.pem  external-cert.pem  external-key.pem  kubeconf
+
+$ cat admission_config.json
+{
+   "apiVersion": "apiserver.config.k8s.io/v1",
+   "kind": "AdmissionConfiguration",
+   "plugins": [
+      {
+         "name": "ImagePolicyWebhook",
+         "configuration": {
+            "imagePolicy": {
+            # kubeconf 파일의 위치 정확히 기입
+               "kubeConfigFile": "/etc/kubernetes/policywebhook/kubeconf",
+               "allowTTL": 100,
+               "denyTTL": 50,
+               "retryBackoff": 500,
+               "defaultAllow": false # true인지 false 인지 확인 필요
+            }
+         }
+      }
+   ]
+}
+$ cat kubeconf
+apiVersion: v1
+kind: Config
+
+# clusters refers to the remote service.
+clusters:
+- cluster:
+    certificate-authority: /etc/kubernetes/policywebhook/external-cert.pem  # CA for verifying the remote service.
+    server: https://localhost:1234 # server 위치 정확히 기입
+  name: image-checker
+
+contexts:
+- context:
+    cluster: image-checker
+    user: api-server
+  name: image-checker
+current-context: image-checker
+preferences: {}
+
+# users refers to the API server's webhook configuration.
+users:
+- name: api-server
+  user:
+    client-certificate: /etc/kubernetes/policywebhook/apiserver-client-cert.pem     # cert for the webhook admission controller to use
+    client-key:  /etc/kubernetes/policywebhook/apiserver-client-key.pem             # key matching the cert
+
+$ grep -i -A2 policywebhook /etc/kubernetes/manifests/kube-apiserver.yaml
+    - --enable-admission-plugins=NodeRestriction,ImagePolicyWebhook # ImagePolicyWebhook 플러그인 활성화
+    - --admission-control-config-file=/etc/kubernetes/policywebhook/admission_config.json # admission 파일 위치 지정
+--
+    - mountPath: /etc/kubernetes/policywebhook
+      name: policywebhook
+      readOnly: true
+--
+      path: /etc/kubernetes/policywebhook
+      type: DirectoryOrCreate
+    name: policywebhook
+
+$ crictl ps | grep api
+
+$ k run nginx --image nginx
+Error from server (Forbidden): pods "nginx" is forbidden: Post "https://localhost:1234/?timeout=30s": dial tcp 127.0.0.1:1234: connect: connection refused
+```
+
 ## image-use-digest
+
+이미지 태그는 덮어쓰기가 가능하지만, 다이제스트(digest)는 불가능함.
+이미지 다이제스트 `nginx@sha256:eb05700fe7baa6890b74278e39b66b2ed1326831f9ec3ed4bdc6361a4ac2f333`를 사용하는 `crazy-pod`라는 이름의 Pod를 생성함.
+
+```bash
+$ k run crazy-pod --image nginx@sha256:eb05700fe7baa6890b74278e39b66b2ed1326831f9ec3ed4bdc6361a4ac2f333
+pod/crazy-pod created
+
+$ k get pods crazy-pod
+NAME        READY   STATUS    RESTARTS   AGE
+crazy-pod   1/1     Running   0          18m
+```
+
+기존 Deployment `crazy-deployment`가 태그 대신 현재 태그의 이미지 다이제스트를 사용하도록 변환함.
+
+```bash
+$ k get deployments.apps crazy-deployment -o yaml | grep -i image:
+      - image: httpd:2.4.52-alpine
+
+$ k get pods crazy-deployment-5d9dc969f6-kcqls -o yaml | grep -i image
+  - image: httpd:2.4.52-alpine
+    imagePullPolicy: IfNotPresent
+    image: docker.io/library/httpd:2.4.52-alpine
+    imageID: docker.io/library/httpd@sha256:c7b8040505e2e63eafc82d37148b687ff488bf6d25fc24c8bf01d71f5b457531
+
+# image를 digest 값으로 변경
+$ k edit deployments.apps crazy-deployment
+deployment.apps/crazy-deployment edited
+
+$ k get deployments.apps crazy-deployment -o yaml | grep -i image:
+      - image: httpd@sha256:c7b8040505e2e63eafc82d37148b687ff488bf6d25fc24c8bf01d71f5b457531
+```
+
+- digest로 이미지를 지정하면 항상 똑같은 이미지가 보장됨
+  - nginx:1.21.5
+    - 태그를 사용하면 가리키는 대상이 나중에 바뀔 수 있음(가변)
+  - nginx@sha256:eb0...
+    - 이미지 내용의 해시값이라 바뀔 수 없음(불변)
+- 단점으로는 sha256:eb와 같은 형태를 사용하므로 가독성이 낮음
+- 따라서 실무에서는 `이름:태그@sha256:digest` 형식을 사용함
 
 # Runtime Security - Behavioral Analytics at host and container level
 
 ## syscall-activity-strace
 
+`strace`를 사용하여 다음 명령어들이 어떤 시스템 콜(syscall)을 수행하는지 확인함:
+
+1. `kill -9 1234`
+2. `kill -15 1234`
+3. `uname`
+4. `nc -l -p 8080`
+
+- `strace`란
+  - 프로세스가 호출하는 시스템 콜을 추적해서 보여주는 도구
+  - Falco, seccomp, gVisor 모두 결국 이 syscall을 감시하거나 제한하는 도구
+    - strace = syscall을 눈으로 확인하는 도구
+    - Falco = syscall을 감시해서 알림
+    - seccomp = syscall을 허용/차단
+    - gVisor = syscall을 대신 처리
+
+```bash
+$ strace kill -9 1234
+execve("/usr/bin/kill", ["kill", "-9", "1234"], 0x7fff4dabdc30 /* 17 vars */) = 0
+brk(NULL)                               = 0x576a1d3c8000
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x732c143bf000
+access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=67311, ...}) = 0
+mmap(NULL, 67311, PROT_READ, MAP_PRIVATE, 3, 0) = 0x732c143ae000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\220\243\2\0\0\0\0\0"..., 832) = 832
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+fstat(3, {st_mode=S_IFREG|0755, st_size=2129424, ...}) = 0
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+mmap(NULL, 2174352, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x732c14000000
+mmap(0x732c14028000, 1609728, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x28000) = 0x732c14028000
+mmap(0x732c141b1000, 323584, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1b1000) = 0x732c141b1000
+mmap(0x732c14200000, 24576, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1ff000) = 0x732c14200000
+mmap(0x732c14206000, 52624, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x732c14206000
+close(3)                                = 0
+mmap(NULL, 12288, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x732c143ab000
+arch_prctl(ARCH_SET_FS, 0x732c143ab740) = 0
+set_tid_address(0x732c143aba10)         = 175330
+set_robust_list(0x732c143aba20, 24)     = 0
+rseq(0x732c143ac060, 0x20, 0, 0x53053053) = 0
+mprotect(0x732c14200000, 16384, PROT_READ) = 0
+mprotect(0x576a01eb8000, 4096, PROT_READ) = 0
+mprotect(0x732c143f7000, 8192, PROT_READ) = 0
+prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+munmap(0x732c143ae000, 67311)           = 0
+getrandom("\x9c\x68\x28\xa7\x4e\xd6\xd4\xdb", 8, GRND_NONBLOCK) = 8
+brk(NULL)                               = 0x576a1d3c8000
+brk(0x576a1d3e9000)                     = 0x576a1d3e9000
+kill(1234, SIGKILL)                     = -1 ESRCH (No such process) # strace 출력
+write(2, "kill: ", 6kill: )                   = 6
+write(2, "(1234)", 6(1234))                   = 6
+write(2, ": No such process", 17: No such process)       = 17
+write(2, "\n", 1
+)                       = 1
+exit_group(1)                           = ?
++++ exited with 1 +++
+
+# -e 옵션 사용 시 kill syscall만 나와서 깔끔함
+
+$ strace -e trace=kill kill -9 1234
+kill(1234, SIGKILL)                     = -1 ESRCH (No such process)
+kill: (1234): No such process
++++ exited with 1 +++
+```
+
+- kill : 호출된 syscall 이름
+- 1234 : 시그널을 보낼 대상 PID
+- SIGKILL : 보낼 시그널(9번)
+- = -1 : 반환값 -1(실패)
+- ESRCH (No such process) : 에러 원인 : 1234번 프로세스가 없음
+- PID 1234가 없어서 실패했지만, kill syscall이 호출됨
+
+```bash
+$ strace -e trace=kill kill -15 1234
+kill(1234, SIGTERM)                     = -1 ESRCH (No such process)
+kill: (1234): No such process
++++ exited with 1 +++
+
+$ strace -e trace=uname uname
+uname({sysname="Linux", nodename="controlplane", ...}) = 0
+Linux
++++ exited with 0 +++
+```
+
+```bash
+$ strace nc -l -p 8080 2>&1
+execve("/usr/bin/nc", ["nc", "-l", "-p", "8080"], 0x7ffe21a44108 /* 17 vars */) = 0
+brk(NULL)                               = 0x6133f4633000
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x792470642000
+access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=67311, ...}) = 0
+mmap(NULL, 67311, PROT_READ, MAP_PRIVATE, 3, 0) = 0x792470631000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libbsd.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=80888, ...}) = 0
+mmap(NULL, 86208, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x79247061b000
+mmap(0x79247061f000, 49152, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x4000) = 0x79247061f000
+mmap(0x79247062b000, 12288, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x10000) = 0x79247062b000
+mmap(0x79247062e000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x12000) = 0x79247062e000
+mmap(0x792470630000, 192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x792470630000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libresolv.so.2", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=64008, ...}) = 0
+mmap(NULL, 71816, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x792470609000
+mmap(0x79247060c000, 36864, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x3000) = 0x79247060c000
+mmap(0x792470615000, 8192, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xc000) = 0x792470615000
+mmap(0x792470617000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xe000) = 0x792470617000
+mmap(0x792470619000, 6280, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x792470619000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\220\243\2\0\0\0\0\0"..., 832) = 832
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+fstat(3, {st_mode=S_IFREG|0755, st_size=2129424, ...}) = 0
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+mmap(NULL, 2174352, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x792470200000
+mmap(0x792470228000, 1609728, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x28000) = 0x792470228000
+mmap(0x7924703b1000, 323584, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1b1000) = 0x7924703b1000
+mmap(0x792470400000, 24576, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1ff000) = 0x792470400000
+mmap(0x792470406000, 52624, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x792470406000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libmd.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=55536, ...}) = 0
+mmap(NULL, 57448, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7924705fa000
+mmap(0x7924705fc000, 36864, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2000) = 0x7924705fc000
+mmap(0x792470605000, 8192, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xb000) = 0x792470605000
+mmap(0x792470607000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xc000) = 0x792470607000
+close(3)                                = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7924705f8000
+arch_prctl(ARCH_SET_FS, 0x7924705f9140) = 0
+set_tid_address(0x7924705f9410)         = 207281
+set_robust_list(0x7924705f9420, 24)     = 0
+rseq(0x7924705f9a60, 0x20, 0, 0x53053053) = 0
+mprotect(0x792470400000, 16384, PROT_READ) = 0
+mprotect(0x792470607000, 4096, PROT_READ) = 0
+mprotect(0x792470617000, 4096, PROT_READ) = 0
+mprotect(0x79247062e000, 4096, PROT_READ) = 0
+mprotect(0x6133c9a97000, 4096, PROT_READ) = 0
+mprotect(0x79247067a000, 8192, PROT_READ) = 0
+prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+munmap(0x792470631000, 67311)           = 0
+rt_sigaction(SIGPIPE, {sa_handler=SIG_IGN, sa_mask=[PIPE], sa_flags=SA_RESTORER|SA_RESTART, sa_restorer=0x792470245330}, {sa_handler=SIG_IGN, sa_mask=[], sa_flags=0}, 8) = 0
+getrandom("\xce\xdf\x9e\xde\x67\x9a\x9b\x31", 8, GRND_NONBLOCK) = 8
+brk(NULL)                               = 0x6133f4633000
+brk(0x6133f4654000)                     = 0x6133f4654000
+## 여기서부터 의미있는 답변
+socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3
+setsockopt(3, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0
+setsockopt(3, SOL_SOCKET, SO_REUSEPORT, [1], 4) = 0
+bind(3, {sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+listen(3, 1)                            = 0
+accept4(3,
+
+
+
+^Cstrace: Process 207281 detached
+ <detached ...>
+
+# -e 옵션으로 간략히 확인
+$ strace -e trace=socket,bind,listen,accept4 nc -l -p 8080
+socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3
+bind(3, {sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+listen(3, 1)                            = 0
+accept4(3,
+```
+
+- 서버 소켓 순서
+
+```text
+socket → bind → listen → accept
+생성      포트 지정   대기 시작   접속 수락
+```
+
+| 명령            | 핵심 syscall                          |
+| --------------- | ------------------------------------- |
+| `kill -9 1234`  | `kill(1234, SIGKILL)`                 |
+| `kill -15 1234` | `kill(1234, SIGTERM)`                 |
+| `uname`         | `uname(...)`                          |
+| `nc -l -p 8080` | `socket`, `bind`, `listen`, `accept4` |
+
+`strace`를 사용하여 `kube-apiserver` 프로세스가 어떤 종류의 시스템 콜(syscall)을 수행하는지 확인함.
+
+- 이미 실행 중인 프로세스는 PID에 붙는 `-p` 옵션을 써야됨
+
+```bash
+$ pidof kube-apiserver
+2174
+
+$ ps -ef | grep kube-apiserver
+
+# strace -p <PID>
+$ strace -p 2208 -f -cw
+strace: Process 2208 attached with 7 threads
+^Cstrace: Process 2252 detached
+strace: Process 2460 detached
+strace: Process 2270 detached
+strace: Process 2267 detached
+strace: Process 2253 detached
+strace: Process 2266 detached
+strace: Process 2208 detached
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 65.37   16.711098       18283       914       568 futex
+ 26.83    6.859497        2134      3213           epoll_pwait
+  7.67    1.961619         605      3241           nanosleep
+  0.07    0.018737          60       310           write
+  0.03    0.008607          11       772       374 read
+  0.02    0.004453         212        21           sched_yield
+  0.00    0.000534           9        58           getrandom
+  0.00    0.000473           9        49           setsockopt
+  0.00    0.000239          17        14         7 accept4
+  0.00    0.000176          12        14           epoll_ctl
+  0.00    0.000118          16         7           sched_getaffinity
+  0.00    0.000085          12         7           close
+  0.00    0.000064           9         7           pread64
+  0.00    0.000044           6         7           getsockname
+  0.00    0.000043          42         1         1 restart_syscall
+------ ----------- ----------- --------- --------- ------------------
+100.00   25.565785        2960      8635       950 total
+
+# 전체 합계 : 8635 호출, 25초, 950회 에러
+```
+
+- `-p 2208` : 실행 중인 kube-apiserver(PID 2208)에 붙음
+- `-f` : 스레드까지 추적(attached with 7 threads)
+- `-c` : 종료 시 요약 표 출력(Ctrl+c)로 detach 하면서 표가 나오게 됨
+- 어떤 syscall을 쓰는지 확인하는 용도라면 `-c`로 충분(calls 열이 핵심)
+- 어디서 시간이 오래 걸리나 확인하는 용도라면 `-cw`(대기 시간 포함)
+- 순수 CPU 사용 분석의 용도라면 `-c`로 충분
+
 ## falco-change-rule
+
+Falco가 Node `controlplane`에 설치되어 있으며 서비스로 실행 중임.
+Falco는 syslog로 로그를 남도록 설정되어 있고, 이 시나리오의 검증도 syslog를 확인함.
+다음을 수행하여 `Terminal shell in container` 규칙이 로그를 남기도록 함:
+
+1. 이미지 `nginx:alpine`으로 새 Pod를 생성함.
+2. `kubectl exec -it POD -- sh`로 Pod 안에 들어감.
+3. Falco 로그에 관련 출력이 포함되어 있는지 확인함.
+
+```bash
+$ k run nginx --image nginx:alpine
+pod/nginx created
+
+$ grep -a falco /var/log/syslog | grep -i shell
+2026-11-08T07:06:04.548250+00:00 controlplane falco: 07:06:04.546440234: Notice A shell was spawned in a container with an attached terminal | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=containerd-shim command=sh terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=ffbc805d6c96 container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=alpine k8s_pod_name=nginx k8s_ns_name=default
+2026-11-08T07:07:49.700850+00:00 controlplane falco: 07:07:49.699429871: Notice A shell was spawned in a container with an attached terminal | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=containerd-shim command=sh terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=ffbc805d6c96 container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=alpine k8s_pod_name=nginx k8s_ns_name=default
+
+# 또는
+
+$ grep -a "shell was spawned" /var/log/syslog
+2026-11-08T07:06:04.548250+00:00 controlplane falco: 07:06:04.546440234: Notice A shell was spawned in a container with an attached terminal | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=containerd-shim command=sh terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=ffbc805d6c96 container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=alpine k8s_pod_name=nginx k8s_ns_name=default
+2026-11-08T07:07:49.700850+00:00 controlplane falco: 07:07:49.699429871: Notice A shell was spawned in a container with an attached terminal | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=containerd-shim command=sh terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=ffbc805d6c96 container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=alpine k8s_pod_name=nginx k8s_ns_name=default
+```
+
+Falco 규칙 `Terminal shell in container`의 `output`을 다음과 같이 변경함:
+
+- 맨 앞에 `NEW SHELL!!!`을 포함함
+- 임의의 위치에 `user_id=%user.uid`를 포함함
+- 임의의 위치에 `repo=%container.image.repository`를 포함함
+
+해당 Pod에서 셸을 다시 생성하여 syslog 출력을 발생시킴.
+syslog에 새 데이터가 포함되어 있는지 검증함.
+
+```bash
+$ cd /etc/falco
+$ pwd
+/etc/falco
+
+# 수정 전
+$ grep -A20 "rule: Terminal shell in container" falco_rules.yam
+l
+- rule: Terminal shell in container
+  desc: >
+...
+  output: A shell was spawned in a container with an attached terminal | evt_type=%evt.type user=%user.name user_uid=%user.uid user_loginuid=%user.loginuid process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline terminal=%proc.tty exe_flags=%evt.arg.flags
+...
+
+# 수정 후
+# falco_rules.yaml에 있는 Terminal shell in container 규칙을 복사하여
+# falco_rules.local.yaml 에 붙여넣어서 수정
+$ cat falco_rules.local.yaml
+# Your custom rules!
+- rule: Terminal shell in container
+  desc: >
+...
+  condition: >
+...
+  output: NEW SHELL!!! A shell was spawned in a container with an attached terminal | user_id=%user.uid repo=%container.image.repository evt_type=%evt.type user=%user.name user_uid=%user.uid user_loginuid=%user.loginuid process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline terminal=%proc.tty exe_flags=%evt.arg.flags
+...
+
+# 적용
+$ systemctl restart falco
+$ systemctl status falco
+
+# 검증
+# 새로운 shell 실행
+$ kubectl exec -it nginx -- sh
+exit
+
+$ grep -a "NEW SHELL" /var/log/syslog
+2026-11-08T07:49:42.436994+00:00 controlplane falco: 07:49:42.435174038: Notice NEW SHELL!!! A shell was spawned in a container with an attached terminal | user_id=0 repo=docker.io/library/nginx evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=containerd-shim command=sh terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=ffbc805d6c96 container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=alpine k8s_pod_name=nginx k8s_ns_name=default
+```
+
+- 맨 앞에 `NEW SHELL!!!` 추가
+- `user_id=%user.uid` 추가(위치는 자유)
+- `repo=%container.image.repository` 추가(위치는 자유)
 
 # Runtime Security - Immutability of containers at runtime
 
 ## Immutability-readonly-fs
 
+Namespace `sun`에 이미지 `busybox:1.32.0`을 사용하는 `pod-ro`라는 이름의 Pod를 생성함.
+컨테이너가 계속 실행되도록 함 (예: `sleep 1d` 사용).
+컨테이너의 루트 파일시스템은 읽기 전용이어야 함.
+
+```bash
+$ export dr="--dry-run=client -o yaml"
+$ k run pod-ro -n sun --image busybox:1.32.0 --command sleep 1d -o yaml $dr > pod-ro.yaml
+
+$ cat pod-ro.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: pod-ro
+  name: pod-ro
+  namespace: sun
+spec:
+  containers:
+  - command:
+    - sleep
+    - 1d
+    image: busybox:1.32.0
+    name: pod-ro
+    resources: {}
+    securityContext:
+      readOnlyRootFilesystem: true
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+
+$ k apply -f pod-ro.yaml
+```
+
+Namespace `moon`의 Deployment `web4.0`이 `readOnlyRootFilesystem`과 함께 제대로 동작하지 않는 것으로 보임.
+emptyDir 볼륨을 추가하여 이를 해결함.
+
+```bash
+$ k get pods -n moon
+NAME                      READY   STATUS             RESTARTS        AGE
+web4.0-696cc7c9f5-fw2vx   0/1     CrashLoopBackOff   6 (4m7s ago)    9m47s
+web4.0-696cc7c9f5-z4kvb   0/1     CrashLoopBackOff   6 (3m47s ago)   9m47s
+
+$ k logs -n moon -f web4.0-696cc7c9f5-z4kvb
+sh: can't create /etc/date.log: Read-only file system
+```
+
+```bash
+$ k get deployments.apps -n moon web4.0 -o yaml > web.yaml
+
+$ cat web.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: web4.0
+  name: web4.0
+  namespace: moon
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web4.0
+  template:
+    metadata:
+      labels:
+        app: web4.0
+    spec:
+      containers:
+      - command:
+        - sh
+        - -c
+        - date > /etc/date.log && sleep 1d
+        image: busybox:1.32.0
+        imagePullPolicy: IfNotPresent
+        name: container
+        securityContext:
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /etc
+          name: tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}
+...
+
+$ k apply -f web.yaml
+$ k get pods -n moon
+NAME                      READY   STATUS    RESTARTS   AGE
+web4.0-748699b598-cqrz8   1/1     Running   0          18s
+web4.0-748699b598-xhbcm   1/1     Running   0          19s
+```
+
 # Runtime Security - Auditing
 
 ## Auditing-enable-audit-logs
+
+Apiserver에 Audit Logging을 설정함.
+로그 경로는 호스트와 컨테이너 안 모두 `/etc/kubernetes/audit-logs/audit.log`여야 함.
+사용할 기존 Audit Policy는 `/etc/kubernetes/audit-policy/policy.yaml`에 있음. 이 경로는 호스트와 컨테이너 안에서 동일해야 함.
+인자 `--audit-log-maxsize=7`을 설정함.
+인자 `--audit-log-maxbackup=2`를 설정함.
+
+```bash
+# 로그 경로는 없지만, kube-apiserver.yaml에서 볼륨 타입을 DirectoryOrCreate로 지정하여 자동으로 생성되게끔 설정
+
+$ ls /etc/kubernetes/audit-log/audit.log
+ls: cannot access '/etc/kubernetes/audit-log/audit.log': No such file or directory
+
+$ cat /etc/kubernetes/audit-policy/policy.yaml
+# /etc/kubernetes/audit/policy.yaml
+apiVersion: audit.k8s.io/v1
+kind: Policy
+rules:
+
+# log Secret resources audits, level Metadata
+- level: Metadata
+  resources:
+  - group: ""
+    resources: ["secrets"]
+
+# log node related audits, level RequestResponse
+- level: RequestResponse
+  userGroups: ["system:nodes"]
+
+# for everything else don't log anything
+- level: None
+
+$ grep -A2 'audit' /etc/kubernetes/manifests/kube-apiserver.yaml
+    - --audit-policy-file=/etc/kubernetes/audit-policy/policy.yaml
+    - --audit-log-path=/etc/kubernetes/audit-logs/audit.log
+    - --audit-log-maxsize=7
+    - --audit-log-maxbackup=2
+--
+    - mountPath: /etc/kubernetes/audit-policy/policy.yaml
+      name: audit
+      readOnly: true
+    - mountPath: /etc/kubernetes/audit-logs/
+      name: audit-log
+      readOnly: false
+--
+  - name: audit
+    hostPath:
+      path: /etc/kubernetes/audit-policy/policy.yaml
+      type: File
+  - name: audit-log
+    hostPath:
+      path: /etc/kubernetes/audit-logs/
+      type: DirectoryOrCreate
+
+# 로그 확인
+$ head -n 1 /etc/kubernetes/audit-logs/audit.log
+{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"RequestResponse","auditID":"da1c6b8d-253b-4138-b2b0-331ee54fb093","stage":"RequestReceived","requestURI":"/apis/storage.k8s.io/v1/csinodes/controlplane?resourceVersion=0","verb":"get","user":{"username":"system:node:controlplane","groups":["system:nodes","system:authenticated"],"extra":{"authentication.kubernetes.io/credential-id":["X509SHA256=cdbca18925b4afbf685708f77c1451cc5877a39046989ea15477306908c4e59a"]}},"sourceIPs":["172.30.1.2"],"userAgent":"kubelet/v1.37.1 (linux/amd64) kubernetes/f78e722","objectRef":{"resource":"csinodes","name":"controlplane","apiGroup":"storage.k8s.io","apiVersion":"v1"},"requestReceivedTimestamp":"2026-11-08T08:26:25.538849Z","stageTimestamp":"2026-11-08T08:26:25.538849Z"}
+```
 
 # System Hardening - Kernel Hardening Tools
 
 ## apparmor
 
+다음 AppArmor 프로파일들이 `node01`에서 사용 가능한지 확인하라는 요청을 받음:
+
+docker-default
+snap.lxd.lxc
+ftpd
+tcpdump
+
+노드 `controlplane`에 `/root/profiles.txt` 파일을 생성함. 이 파일에는 `node01`에서 사용 가능한 프로파일 이름만 포함되어야 함.
+
+```bash
+# controlplane
+$ ssh node01
+Last login: Wed Jun 17 06:26:38 2026 from 10.244.0.152
+
+# node01
+root@node01:~$ aa-status | grep docker-default
+   docker-default
+root@node01:~$ aa-status | grep snap.lxd.lxc
+root@node01:~$ aa-status | grep ftpd
+root@node01:~$ aa-status | grep tcpdump
+   tcpdump
+root@node01:~$ exit
+
+# controlplane
+$ echo "docker-default" > /root/profiles.txt
+$ echo -e "tcpdump" >> /root/profiles.txt
+
+$ cat /root/profiles.txt
+docker-default
+tcpdump
+```
+
+Namespace `moon`에 `spacecow`라는 이름의 기존 Deployment가 있음.
+이 Deployment는 AppArmor 프로파일 `docker-default`를 사용하도록 설정되어야 하지만, 뭔가 잘못된 것으로 보임.
+이를 수정함.
+
+```bash
+$ k get pods -n moon
+NAME                        READY   STATUS                 RESTARTS   AGE
+spacecow-698b75b957-g68mz   0/1     CreateContainerError   0          4m59s
+spacecow-698b75b957-p7lks   0/1     CreateContainerError   0          4m59s
+spacecow-698b75b957-t78wk   0/1     CreateContainerError   0          4m59s
+
+$ k describe pods -n moon spacecow-698b75b957-g68mz
+Name:             spacecow-698b75b957-g68mz
+Namespace:        moon
+Node:             node01/172.30.2.2
+...
+Events:
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  5m8s               default-scheduler  Successfully assigned moon/spacecow-698b75b957-g68mz to node01
+  Normal   Pulled     10s (x25 over 5m)  kubelet            spec.containers{httpd}: Container image "httpd:2.4.52-alpine" already present on machine and can be accessed by the pod
+  Warning  Failed     10s (x25 over 5m)  kubelet            spec.containers{httpd}: Error: failed to get container spec opts: failed to generate apparmor spec opts: apparmor profile not found docker
+
+$ k get deployments.apps -n moon spacecow -o yaml > spacecow.yaml
+
+# profile 변경 전
+$ grep -i -C2 docker spacecow.yaml
+      securityContext:
+        appArmorProfile:
+          localhostProfile: docker
+          type: Localhost
+      terminationGracePeriodSeconds: 30
+
+# profile 변경 후
+$ grep -i -C2 docker spacecow.yaml
+      securityContext:
+        appArmorProfile:
+          localhostProfile: docker-default
+          type: Localhost
+      terminationGracePeriodSeconds: 30
+
+$ k apply -f spacecow.yaml
+Warning: resource deployments/spacecow is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.
+deployment.apps/spacecow configured
+
+$ k get pods -n moon
+NAME                        READY   STATUS    RESTARTS   AGE
+spacecow-5dd695bf89-9968p   1/1     Running   0          11s
+spacecow-5dd695bf89-9tw9r   1/1     Running   0          10s
+spacecow-5dd695bf89-rfgsk   1/1     Running   0          12s
+```
+
+`/root/profile`에 AppArmor 프로파일이 있음.
+이 프로파일은 이름 `docker-nginx-custom`으로 참조되어야 하며, 필요하면 프로파일을 변경함.
+이를 노드 `controlplane`과 `node01`에 설치함.
+
+```bash
+# 수정 전
+$ grep "docker-nginx" /root/profile
+profile docker-nginx flags=(attach_disconnected,mediate_deleted) {
+
+# 수정 후
+$ grep "docker-nginx" /root/profile
+profile docker-nginx-custom flags=(attach_disconnected,mediate_deleted) {
+
+$ apparmor_parser /root/profile
+
+$ aa-status | grep nginx
+   docker-nginx-custom
+
+$ scp /root/profile root@node01:/root/profile
+profile                                                  100% 1650     2.3MB/s   00:00
+
+$ ssh node01
+Last login: Sun Nov  8 08:40:12 2026 from 10.244.5.174
+
+root@node01:~$ grep "docker-nginx" /root/profile
+profile docker-nginx-custom flags=(attach_disconnected,mediate_deleted) {
+
+root@node01:~$ apparmor_parser /root/profile
+root@node01:~$ aa-status | grep nginx
+   docker-nginx-custom
+```
+
 # System Hardening - Reduce Attack Surface
 
 ## system-hardening-close-open-ports
 
+포트 `1234`에서 리스닝하는 원치 않는 프로세스가 실행 중임.
+해당 프로세스를 종료(kill)하고 바이너리를 삭제함.
+
+```bash
+$ ps -ef | grep 1234
+root       14970       1  0 08:50 ?        00:00:00 /bin/app1 -l -v -p 1234
+root       19483   14996  0 08:52 pts/1    00:00:00 grep --color=auto 1234
+
+$ which app1
+/usr/bin/app1
+
+$ ls -l /proc/14970/exe
+lrwxrwxrwx 1 root root 0 Nov  8 08:50 /proc/14970/exe -> /usr/bin/app1
+
+# 프로세스 종료
+$ kill -9 14970
+$ ps -ef | grep 1234
+root       25649   14996  0 08:55 pts/1    00:00:00 grep --color=auto 1234
+
+# 바이너리 삭제
+$ rm -rf /usr/bin/app1
+$ ls /usr/bin/app1
+ls: cannot access '/usr/bin/app1': No such file or directory
+```
+
 ## system-hardening-manage-packages
+
+팀이 패키지 매니저로 설치하는 대신 DaemonSet을 통해 `kube-bench`를 사용하기로 결정함.
+기본 패키지 매니저를 사용하여 `kube-bench` 패키지를 제거함.
+
+```bash
+$ cat /etc/os-release
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
+
+$ dpkg -l | grep kube-bench
+ii  kube-bench                              0.6.5                                            amd64        The Kubernetes Bench for Security is a Go application that checks whether Kubernetes is deployed according to security best practices
+
+$ which kube-bench
+/usr/local/bin/kube-bench
+
+# kube-bench 패키지 정보 확인
+$ apt show kube-bench
+Package: kube-bench
+Version: 0.6.5
+Status: install ok installed
+Maintainer: Yoav Rotem <yoav.rotem@aquasec.com>
+Installed-Size: 24.5 MB
+Homepage: https://github.com/aquasecurity/kube-bench
+Vendor: Aqua Security
+Download-Size: unknown
+APT-Manual-Installed: yes
+APT-Sources: /var/lib/dpkg/status
+Description: The Kubernetes Bench for Security is a Go application that checks whether Kubernetes is deployed according to security best practices
+
+# 패키지 제거
+$ apt-get remove -y kube-bench
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following packages will be REMOVED:
+  kube-bench
+0 upgraded, 0 newly installed, 1 to remove and 3 not upgraded.
+After this operation, 24.5 MB disk space will be freed.
+(Reading database ... 177591 files and directories currently installed.)
+Removing kube-bench (0.6.5) ...
+dpkg: warning: while removing kube-bench, directory '/usr/local/bin' not empty so not removed
+
+# 패키지 제거 확인
+$ which kube-bench
+```
+
+`vsftpd` 패키지가 설치되어 있음.
+삭제(uninstall)하지 말고, 서비스만 중지함.
+
+```bash
+$ systemctl status vsftpd
+● vsftpd.service - vsftpd FTP server
+     Loaded: loaded (/usr/lib/systemd/system/vsftpd.service; enabled; preset: enabled)
+     Active: active (running) since Sun 2026-11-08 08:58:51 UTC; 4min 56s ago
+    Process: 16958 ExecStartPre=/bin/mkdir -p /var/run/vsftpd/empty (code=exited, stat>
+   Main PID: 16960 (vsftpd)
+      Tasks: 1 (limit: 2649)
+     Memory: 712.0K (peak: 964.0K)
+        CPU: 8ms
+     CGroup: /system.slice/vsftpd.service
+             └─16960 /usr/sbin/vsftpd /etc/vsftpd.conf
+
+Nov 08 08:58:51 controlplane systemd[1]: Starting vsftpd.service - vsftpd FTP server...
+Nov 08 08:58:51 controlplane systemd[1]: Started vsftpd.service - vsftpd FTP server.
+
+$ systemctl stop vsftpd
+$ systemctl status vsftpd
+○ vsftpd.service - vsftpd FTP server
+     Loaded: loaded (/usr/lib/systemd/system/vsftpd.service; enabled; preset: enabled)
+     Active: inactive (dead) since Sun 2026-11-08 09:03:54 UTC; 4s ago
+   Duration: 5min 2.869s
+    Process: 16958 ExecStartPre=/bin/mkdir -p /var/run/vsftpd/empty (code=exited, stat>
+    Process: 16960 ExecStart=/usr/sbin/vsftpd /etc/vsftpd.conf (code=killed, signal=TE>
+   Main PID: 16960 (code=killed, signal=TERM)
+        CPU: 8ms
+
+Nov 08 08:58:51 controlplane systemd[1]: Starting vsftpd.service - vsftpd FTP server...
+Nov 08 08:58:51 controlplane systemd[1]: Started vsftpd.service - vsftpd FTP server.
+Nov 08 09:03:54 controlplane systemd[1]: Stopping vsftpd.service - vsftpd FTP server...
+Nov 08 09:03:54 controlplane systemd[1]: vsftpd.service: Deactivated successfully.
+Nov 08 09:03:54 controlplane systemd[1]: Stopped vsftpd.service - vsftpd FTP server.
+```
