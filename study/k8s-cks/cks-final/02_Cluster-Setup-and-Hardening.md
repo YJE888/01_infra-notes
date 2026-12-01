@@ -830,14 +830,14 @@ openssl rsa -in my-bank.key -pubout > mybank.pem
 이 방식 덕분에 암호화된 대칭키와 공개키를 모두 가로채더라도, 개인키를 가진 서버만 대칭키를 복호화해 안전한 통신을 유지할 수 있습니다.
 
 ```text
-① 은행 → 나 : "여기 우리 은행 자물쇠(공개키)야. 열린 상태로 줄게."
+① 은행 → 나 : "여기 우리 은행 자물쇠(은행 공개키)야. 열린 상태로 줄게."
               (도둑도 이 자물쇠를 봄. 하지만 상관없음)
 
 ② 나       : 비밀 열쇠(대칭키)를 하나 새로 만들고,
               상자에 넣은 다음 은행 자물쇠로 '찰칵' 잠금
 
 ③ 나 → 은행 : 잠긴 상자를 보냄
-              (도둑이 상자를 가로챔. 하지만 열쇠(개인키)가 없어서 못 엶)
+              (도둑이 상자를 가로챔. 하지만 은행 자물쇠를 열 수 있는 열쇠(은행 개인키)가 없어서 못 엶)
 
 ④ 은행     : 자기만 가진 열쇠(개인키)로 상자를 열어 비밀 열쇠(대칭키)를 꺼냄
 
@@ -999,8 +999,6 @@ openssl x509 -req -in my-bank.csr -CA ca.crt -CAkey ca.key -out my-bank.crt
 공개키가 담긴 인증서는 보통 `.crt` 또는 `.pem` 확장자를 사용합니다(예: `server.crt`, `server.pem`, `client.crt`, `client.pem`). 개인키는 보통 `.key` 확장자를 사용하거나 파일 이름에 "key"가 들어갑니다(예: `server.key`, `server-key.pem`). 이 이름 규칙을 지키면 공개 인증서와 개인키를 쉽게 구분할 수 있습니다.
 
 ![공개키와 개인키의 차이를 파일 확장자와 표현 방식으로 보여주는 그림](https://kodekloud.com/kk-media/image/upload/v1752871417/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-TLS-Basics/frame_1180.jpg)
-
-이번 강의에서는 SSL/TLS 인증서가 웹과 SSH 통신을 어떻게 보호하는지, 인증서 생성 및 서명 과정, 그리고 인증 기관의 중요성을 다뤘습니다.
 
 ## 참고 자료
 
@@ -1551,3 +1549,562 @@ $ docker logs <container-id>
 
 - [Kubernetes 인증서 개념](https://kubernetes.io/docs/concepts/cluster-administration/certificates/)
 - [kubeadm 인증서 관리](https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-certs/)
+
+---
+
+# 인증서 API (Certificates API)
+
+> Kubernetes 인증서 API(Certificates API)로 인증서를 관리하는 방법을 다룹니다. 인증서 서명 요청(Certificate Signing Request) 처리 자동화와 클러스터 보안을 위한 인증서 교체(Certificate Rotation)를 함께 살펴봅니다.
+
+이번 강의에서는 인증서를 관리하는 방법과 Kubernetes 인증서 API(Certificates API)를 살펴봅니다. Kubernetes가 인증서 서명과 교체를 어떻게 자동화하는지, 그리고 이것이 클러스터 보안과 어떻게 연결되는지 알아봅니다.
+
+Kubernetes 클러스터를 구축할 때 관리자는 먼저 인증 기관(CA, Certificate Authority) 서버를 구성해 여러 구성 요소의 인증서를 생성합니다. 이 인증서들을 각 서비스에 할당하면 클러스터가 안전하게 동작합니다. 클러스터 관리자인 여러분은 이미 자신의 인증서와 키 쌍을 가지고 있습니다. 그런데 새로운 관리자가 팀에 합류하면, 그 사람도 클러스터에 접근하기 위한 자신만의 인증서와 키가 필요합니다. 절차는 다음과 같습니다. 새 사용자가 개인키(Private Key)를 생성하고, 인증서 서명 요청(CSR, Certificate Signing Request)을 만들어 여러분에게 보냅니다. 여러분은 CA 서버를 이용해 사용자의 인증서를 생성합니다. CA 서버는 자신의 개인키와 루트 인증서(Root Certificate)로 CSR에 서명합니다. 인증서에는 유효 기간이 있어 주기적으로 갱신해야 할 수 있는데, 이를 인증서 교체(Certificate Rotation)라고 합니다.
+
+CA 서버는 매우 중요합니다. CA 서버는 클러스터 전체의 인증서에 서명할 수 있는 키 파일과 인증서 파일로 이루어져 있기 때문입니다. 이 파일들에 무단으로 접근할 수 있다면 누구든 Kubernetes 환경에서 권한을 부여할 수 있게 됩니다. 이 파일들은 반드시 안전하게 보관하고 적절히 관리하세요.
+
+kubeadm으로 구축한 클러스터처럼 많은 Kubernetes 환경에서는 이 CA 파일들이 마스터 노드(Master Node)에 저장됩니다.
+
+## 인증서 API로 인증서 관리 자동화
+
+예전에는 서명 요청을 수동으로 처리했습니다. 하지만 팀과 클러스터의 규모가 커질수록 자동화가 필수가 됩니다. Kubernetes는 인증서 서명 요청(CSR) 처리와 인증서 교체를 자동화하기 위해 내장 인증서 API(Certificates API)를 제공합니다.
+
+이제 관리자는 마스터 노드에 로그인해 인증서에 직접 서명하는 대신, CertificateSigningRequest라는 Kubernetes 오브젝트를 생성해 CSR을 API에 바로 제출할 수 있습니다. 이 오브젝트는 클러스터 관리자가 조회할 수 있으므로, 간단한 kubectl 명령으로 CSR을 검토·승인·관리할 수 있습니다.
+
+다음 다이어그램은 자동화된 절차를 보여줍니다.
+
+![인증서 API를 이용해 인증서 서명 요청을 생성, 검토, 승인하는 절차를 아이콘과 단계 라벨로 나타낸 그림](https://kodekloud.com/kk-media/image/upload/v1752871345/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Certificates-API/frame_200.jpg)
+
+## 단계별 절차
+
+1. **개인키와 CSR 생성**
+
+   Jane 같은 사용자가 먼저 개인키를 만들고, 자신의 정보로 CSR을 생성합니다. 다음 명령을 실행합니다.
+
+   ```bash
+   openssl genrsa -out jane.key 2048
+   openssl req -new -key jane.key -subj "/CN=jane" -out jane.csr
+   ```
+
+   생성된 CSR(jane.csr)은 다음과 비슷한 형태입니다.
+
+   ```text
+   -----BEGIN CERTIFICATE REQUEST-----
+   MIICWDCCCAAwE...dhk
+   -----END CERTIFICATE REQUEST-----
+   ```
+
+2. **관리자에게 CSR 제출**
+
+   사용자가 생성한 CSR을 관리자에게 보냅니다. 관리자는 매니페스트 파일로 Kubernetes CSR 오브젝트를 생성합니다. spec 섹션에 사용자가 속할 그룹(groups)과 인증서의 용도(usages)를 지정합니다. CSR은 반드시 Base64로 인코딩한 뒤 request 필드에 넣어야 합니다. 매니페스트 예시는 다음과 같습니다.
+
+   ```yaml
+   apiVersion: certificates.k8s.io/v1beta1
+   kind: CertificateSigningRequest
+   metadata:
+     name: jane
+   spec:
+     groups:
+     - system:authenticated
+     usages:
+     - digital signature
+     - key encipherment
+     - server auth
+     request: <base64-encoded-CSR>
+   ```
+
+   `<base64-encoded-CSR>`을 실제로 Base64 인코딩한 CSR 출력값으로 바꿉니다. 이 매니페스트를 적용하면 대기 중인 모든 CSR을 검토할 수 있습니다.
+
+   > **참고 (v1 API):** `certificates.k8s.io/v1beta1`은 Kubernetes 1.22에서 제거되었습니다. 현재 버전(시험 환경 포함)에서는 `certificates.k8s.io/v1`을 사용하며, 다음 차이가 있습니다.
+   >
+   > - 서명자 이름(`spec.signerName`)이 필수입니다. 사용자 클라이언트 인증서는 `kubernetes.io/kube-apiserver-client`를 사용합니다.
+   > - 사용자 인증용이므로 `usages`에는 `client auth`를 넣습니다. (`kube-apiserver-client` 서명자는 `server auth`를 허용하지 않습니다.)
+   > - `spec.expirationSeconds`로 인증서 유효 기간을 지정할 수 있습니다. (선택 사항)
+   > - CSR은 줄바꿈 없이 Base64로 인코딩합니다: `cat jane.csr | base64 | tr -d "\n"`
+   >
+   > ```yaml
+   > apiVersion: certificates.k8s.io/v1
+   > kind: CertificateSigningRequest
+   > metadata:
+   >   name: jane
+   > spec:
+   >   request: <base64-encoded-CSR>
+   >   signerName: kubernetes.io/kube-apiserver-client
+   >   expirationSeconds: 86400  # 1일
+   >   usages:
+   >   - client auth
+   > ```
+   >
+   > 승인 후 인증서 추출: `kubectl get csr jane -o jsonpath='{.status.certificate}' | base64 -d > jane.crt`
+
+3. **대기 중인 CSR 검토**
+
+   대기 중인 인증서 서명 요청을 확인하려면 다음 명령을 사용합니다.
+
+   ```bash
+   kubectl get csr
+   ```
+
+   출력은 다음과 같습니다.
+
+   ```bash
+   NAME   AGE   REQUESTOR           CONDITION
+   jane   10m   admin@example.com   Pending
+   ```
+
+4. **CSR 승인**
+
+   충분히 검토한 뒤 다음 명령으로 요청을 승인합니다.
+
+   ```bash
+   kubectl certificate approve jane
+   ```
+
+   그러면 Kubernetes가 CA 키 쌍으로 인증서에 서명합니다.
+
+5. **서명된 인증서 가져오기**
+
+   서명된 인증서를 YAML 형식으로 확인하려면 다음 명령을 실행합니다.
+
+   ```bash
+   kubectl get csr jane -o yaml
+   ```
+
+   서명된 인증서는 YAML 출력에 Base64로 인코딩된 형태로 들어 있습니다. Base64 유틸리티로 디코딩한 뒤, 디코딩한 인증서를 최종 사용자에게 전달합니다.
+
+   다음은 status 필드에 서명된 인증서가 들어 있는 CSR 오브젝트 예시입니다.
+
+   ```yaml
+   apiVersion: certificates.k8s.io/v1beta1
+   kind: CertificateSigningRequest
+   metadata:
+     creationTimestamp: 2019-02-13T16:36:43Z
+     name: new-user
+   spec:
+     groups:
+     - system:masters
+     - system:authenticated
+     usages:
+     - digital signature
+     - key encipherment
+     - server auth
+     username: kubernetes-admin
+   status:
+     certificate: |
+       L$0tS1CRUdJTiBDRVJUSUZJQ09FURS0tL0tCk1SURDakNDQWL
+       Z0F3SUJBZ0lVRmwyQ2wxyXYoawl5M3JNVisreFRQUW0uJ3dnd0R
+       Wplb1JaHZjTkFRRUkQlfBd0ZURVRNQkVHQTlRVU4FUtHMlZpw
+       lKdVpMjkE9UQX1NVE14TmpNeU1QmFGd1dnY0ZFEl2ajNuSyX
+       2dFsD1IRmS5u041c0tS0Z0vXUwzTFM5VZ96hlZ0dWCmIEZ2F
+       OMWVRMFBXThJ9N0FvNjVwJclWk1weEVHTkVRU5tdulB1NiwH
+       S1h6a61d9DwMEd1MGUQYFKWK1WkVmjbVRfcY3dd2xi0C1i9Dk
+       L0tLS0tL1FkTQgOVSVELG5UNVE8=
+     conditions:
+     - lastUpdateTime: 2019-02-13T16:37:21Z
+       message: This CSR was approved by kubectl certificate approve.
+       reason: KubectlApprove
+       type: Approved
+   ```
+
+## Kubernetes 컨트롤 플레인의 인증서 관리
+
+kube-apiserver, 스케줄러(Scheduler), 컨트롤러 매니저(Controller Manager) 같은 Kubernetes 컨트롤 플레인(Control Plane) 구성 요소는 서로 협력해 클러스터를 운영합니다. CSR 승인과 서명 같은 인증서 관련 작업은 컨트롤러 매니저가 전용 컨트롤러를 통해 수행합니다.
+
+다음 다이어그램은 Kubernetes 아키텍처의 일부인 컨트롤러 매니저를 보여줍니다.
+
+![컨테이너 모양의 구조 안에 Kube API 서버, 스케줄러, 컨트롤러 매니저가 있는 Kubernetes 아키텍처 구성 요소 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871346/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Certificates-API/frame_330.jpg)
+
+다음 다이어그램은 컨트롤러 매니저의 인증서 관련 작업을 자세히 보여줍니다.
+
+![CSR-APPROVING과 CSR-SIGNING 두 버튼이 있는 "Controller Manager" 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871347/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Certificates-API/frame_340.jpg)
+
+컨트롤러 매니저에는 CA의 루트 인증서와 개인키가 필요하며, 이는 설정에 지정되어 있습니다. 다음은 설정 파일의 일부입니다.
+
+```yaml
+spec:
+  containers:
+    - command:
+      - kube-controller-manager
+      - --address=127.0.0.1
+      - --cluster-signing-cert-file=/etc/kubernetes/pki/ca.crt
+      - --cluster-signing-key-file=/etc/kubernetes/pki/ca.key
+      - --controllers=*,bootstrapsigner,tokencleaner
+      - --kubeconfig=/etc/kubernetes/controller-manager.conf
+      - --leader-elect=true
+      - --root-ca-file=/etc/kubernetes/pki/ca.crt
+      - --service-account-private-key-file=/etc/kubernetes/pki/sa.key
+      - --use-service-account-credentials=true
+```
+
+이 설정 덕분에 컨트롤러 매니저가 인증서에 안전하게 서명하고 인증서 수명 주기(Lifecycle)를 관리할 수 있습니다.
+
+---
+
+# KubeConfig
+
+> Kubernetes의 KubeConfig 파일이 무엇인지, 그리고 Kubernetes API 서버(API Server)와 안전하게 통신하는 데 어떻게 쓰이는지 설명합니다.
+
+이번 글에서는 Kubernetes에서 KubeConfig 파일이 어떻게 동작하는지, 그리고 Kubernetes API 서버와의 안전한 통신을 어떻게 간편하게 만들어 주는지 살펴봅니다.
+
+앞에서 사용자 인증서를 생성하는 방법과, 클라이언트가 인증서 파일과 키 파일로 Kubernetes REST API에 Pod 목록을 조회하는 방법을 다뤘습니다. 이 예시에서 클러스터 이름은 "my-kube-playground"입니다. curl로 API 서버에 요청하려면 클라이언트 키, 클라이언트 인증서, CA 인증서를 옵션으로 넣어야 합니다.
+
+```bash
+curl https://my-kube-playground:6443/api/v1/pods \
+  --key admin.key \
+  --cert admin.crt \
+  --cacert ca.crt
+```
+
+API 서버는 이 자격 증명(Credential)을 검증한 뒤 다음과 같은 응답을 돌려줍니다.
+
+```json
+{
+  "kind": "PodList",
+  "apiVersion": "v1",
+  "metadata": {
+    "selfLink": "/api/v1/pods"
+  },
+  "items": []
+}
+```
+
+kubectl 명령줄 도구를 쓸 때도 인증서와 키 정보를 옵션으로 넘길 수 있습니다.
+
+```bash
+kubectl get pods \
+  --server my-kube-playground:6443 \
+  --client-key admin.key \
+  --client-certificate admin.crt \
+  --certificate-authority ca.crt
+```
+
+출력은 다음과 같습니다.
+
+```text
+No resources found.
+```
+
+하지만 이 옵션을 매번 입력하는 것은 번거롭습니다. 대신 이 정보를 kubeconfig 파일이라는 설정 파일로 모아 둘 수 있습니다. 파일을 기본 위치(`$HOME/.kube/config`)에 두거나, `--kubeconfig` 옵션으로 다른 파일을 지정합니다. 예를 들어 kubeconfig 파일에는 다음 정보가 들어갑니다.
+
+```text
+--server my-kube-playground:6443
+--client-key admin.key
+--client-certificate admin.crt
+--certificate-authority ca.crt
+
+kubectl get pods
+No resources found.
+```
+
+kubeconfig 파일을 `$HOME/.kube/config`에 저장하면 kubectl이 자동으로 읽어 들이므로, 명령마다 인증서 파일 경로를 지정할 필요가 없습니다.
+
+kubeconfig 파일은 정해진 형식을 따르며 세 가지 주요 섹션으로 구성됩니다.
+
+- **클러스터(Clusters):** 접근해야 하는 Kubernetes 클러스터입니다. (예: development, testing, production)
+- **사용자(Users):** 클러스터와 상호작용하는 자격 증명입니다. (예: admin, dev-user, prod-user)
+- **컨텍스트(Contexts):** 클러스터와 사용자를 묶어 어떤 사용자가 어떤 클러스터에 접근하는지 지정합니다. 예를 들어 "admin@production" 컨텍스트는 admin 계정이 production 클러스터에 접근한다는 뜻입니다.
+
+다음 다이어그램은 KubeConfig 파일의 구조를 보여줍니다.
+
+![클러스터, 컨텍스트, 사용자로 이루어진 KubeConfig 파일 구조와 Development, Admin@Production, Dev User 같은 예시](https://kodekloud.com/kk-media/image/upload/v1752871366/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-KubeConfig/frame_160.jpg)
+
+실제 YAML 형식의 kubeconfig 파일을 살펴보겠습니다. apiVersion은 v1, kind는 Config입니다. 클러스터, 컨텍스트, 사용자는 각각 배열 요소로 지정하므로 한 파일에 여러 설정을 저장할 수 있습니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+- name: my-kube-playground  # (값 생략…)
+- name: development
+- name: production
+- name: google
+contexts:
+- name: my-kube-admin@my-kube-playground
+- name: dev-user@google
+- name: prod-user@production
+users:
+- name: my-kube-admin
+- name: admin
+- name: dev-user
+- name: prod-user
+```
+
+이 파일을 구성한 뒤에는 Kubernetes 오브젝트를 따로 만들 필요가 없습니다. kubectl이 파일을 읽어 정의된 설정을 자동으로 사용합니다. 기본 컨텍스트를 지정하려면 `current-context` 필드를 수정합니다. 예를 들어 "dev-user@google" 컨텍스트를 기본으로 쓰려면 다음 줄을 추가합니다.
+
+```yaml
+current-context: dev-user@google
+```
+
+현재 설정은 다음 명령으로 확인합니다.
+
+```bash
+kubectl config view
+```
+
+이 명령은 클러스터, 컨텍스트, 사용자와 현재 컨텍스트를 출력합니다. kubeconfig 파일이 기본 위치에 있으면 kubectl이 자동으로 사용합니다. 다른 설정 파일을 쓰려면 다음과 같이 지정합니다.
+
+```bash
+kubectl config view --kubeconfig=my-custom-config
+```
+
+다음은 사용자 지정 kubeconfig 파일의 출력 예시입니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+current-context: my-kube-admin@my-kube-playground
+clusters:
+- name: my-kube-playground
+- name: development
+- name: production
+contexts:
+- name: my-kube-admin@my-kube-playground
+- name: prod-user@production
+users:
+- name: my-kube-admin
+- name: prod-user
+```
+
+현재 컨텍스트를 바꾸려면 다음 명령을 실행합니다. 예를 들어 "my-kube-admin@my-kube-playground"에서 "prod-user@production"으로 전환하려면 다음과 같이 합니다.
+
+```bash
+kubectl config use-context prod-user@production
+```
+
+명령을 실행하면 kubeconfig 파일의 `current-context`가 바뀝니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+current-context: prod-user@production
+clusters:
+- name: my-kube-playground
+- name: development
+- name: production
+contexts:
+- name: my-kube-admin@my-kube-playground
+- name: prod-user@production
+users:
+- name: my-kube-admin
+- name: prod-user
+```
+
+kubeconfig 파일의 또 다른 유용한 기능은 컨텍스트에 기본 네임스페이스(Namespace)를 지정하는 것입니다. 클러스터 하나에 여러 네임스페이스가 있을 수 있는데, 기본 네임스페이스를 지정해 두면 명령마다 `--namespace` 플래그를 붙이지 않아도 됩니다.
+
+네임스페이스를 지정하지 않은 설정은 다음과 같습니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+- name: production
+  cluster:
+    certificate-authority: ca.crt
+    server: https://172.17.0.51:6443
+contexts:
+- name: admin@production
+  context:
+    cluster: production
+    user: admin
+users:
+- name: admin
+  user:
+    client-certificate: admin.crt
+    client-key: admin.key
+```
+
+컨텍스트에 `namespace` 필드를 추가하면 kubectl이 자동으로 지정한 네임스페이스(이 예시에서는 "finance")를 사용합니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+- name: production
+  cluster:
+    certificate-authority: ca.crt
+    server: https://172.17.0.51:6443
+contexts:
+- name: admin@production
+  context:
+    cluster: production
+    user: admin
+    namespace: finance
+users:
+- name: admin
+  user:
+    client-certificate: admin.crt
+    client-key: admin.key
+```
+
+보안과 이식성을 높이려면 인증서 파일은 전체 경로로 지정하는 것이 좋습니다. 또는 `certificate-authority-data` 필드를 사용해 실제 인증서 내용을 Base64 형식으로 파일에 직접 넣을 수도 있습니다.
+
+다음은 kubeconfig 파일에 인증서 데이터를 직접 넣는 예시입니다.
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+- name: production
+  cluster:
+    certificate-authority: /etc/kubernetes/pki/ca.crt
+    certificate-authority-data: LS0tLS1CRUdJTiBDRVJU...
+```
+
+> **참고:** 실제 kubeconfig에서는 `certificate-authority`(파일 경로)와 `certificate-authority-data`(Base64로 인코딩한 내용) 중 **하나만** 사용합니다. 위 예시는 두 방식을 비교하려고 함께 적은 것입니다. 사용자 인증서도 같은 방식으로 `client-certificate` / `client-certificate-data`, `client-key` / `client-key-data` 중 하나를 고릅니다.
+>
+> - 파일 내용을 Base64로 넣기: `cat ca.crt | base64 | tr -d "\n"`
+> - 들어 있는 값 디코딩하기: `echo "LS0tLS1CRUdJTiBDRVJU..." | base64 -d`
+
+Base64로 인코딩된 인증서는 필요할 때 디코딩해서 확인할 수 있으므로 자격 증명을 유연하게 관리할 수 있습니다.
+
+---
+
+# API 그룹 (API Groups)
+
+> Kubernetes API 그룹(API Group)의 구조와 동사(Verb)와의 관계를 설명하고, API에 직접 접근하는 방법과 프록시(Proxy) 사용법을 다룹니다.
+
+인가(Authorization)를 살펴보기 전에 Kubernetes의 API 그룹을 이해해야 합니다. 이번 글에서는 Kubernetes API가 어떻게 구성되어 있는지, API 그룹과 동사가 어떻게 연결되는지 설명하고, API에 직접 접근하는 방법과 프록시 사용법도 살펴봅니다.
+
+## Kubernetes API 이해하기
+
+Kubernetes API는 클러스터와의 모든 상호작용의 기반입니다. Kubernetes 명령줄 도구(kubectl)를 쓰든 REST로 직접 요청하든, 모든 작업은 API 서버(API Server)와 통신합니다. 예를 들어 Kubernetes API 서버의 버전을 확인하려면 마스터 노드(Master Node)의 기본 포트인 6443으로 다음 명령을 실행합니다.
+
+```bash
+curl https://kube-master:6443/version
+{
+  "major": "1",
+  "minor": "13",
+  "gitVersion": "v1.13.0",
+  "gitCommit": "ddf47ac13c1a9483ea035a79cd7c1005ff21a6d",
+  "gitTreeState": "clean",
+  "buildDate": "2018-12-03T20:56:12Z",
+  "goVersion": "go1.11.2",
+  "compiler": "gc",
+  "platform": "linux/amd64"
+}
+```
+
+마찬가지로 Pod 목록을 조회하려면 `/api/v1/pods` API 엔드포인트(Endpoint)를 사용합니다. 이번 글에서는 이런 API 경로와 버전, 그리고 Kubernetes API의 전체 구조를 다룹니다.
+
+API는 기능에 따라 여러 그룹으로 나뉩니다. Pod, 네임스페이스(Namespace), 퍼시스턴트 볼륨(Persistent Volume) 같은 핵심 리소스를 위한 그룹도 있고, 메트릭(Metrics), 헬스 체크(Health), 로그(Logs)처럼 기능별로 묶인 그룹도 있습니다.
+
+![/metrics, /healthz, /version, /api, /apis, /logs 등 API 엔드포인트를 나타내는 여섯 개의 색상 라벨](https://kodekloud.com/kk-media/image/upload/v1752871324/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-API-Groups/frame_70.jpg)
+
+`/version` 엔드포인트는 클러스터 버전을 보여주고, `/metrics`와 `/healthz`는 클러스터 상태를 모니터링하는 데 쓰입니다. 또한 `/logs` API는 서드파티 로깅 애플리케이션과의 연동에 사용됩니다.
+
+## 코어 API 그룹과 이름 있는 API 그룹 (Core API Group vs. Named API Group)
+
+Kubernetes는 API 리소스를 크게 두 그룹으로 나눕니다.
+
+1. **코어 API 그룹(Core API Group):** 클러스터 운영에 필수적인 리소스가 들어 있습니다.
+   - 네임스페이스(Namespaces)
+   - Pod(Pods)
+   - 레플리케이션 컨트롤러(Replication Controllers)
+   - 이벤트(Events)
+   - 엔드포인트(Endpoints)
+   - 노드(Nodes)
+   - 바인딩(Bindings)
+   - 퍼시스턴트 볼륨(Persistent Volumes)과 퍼시스턴트 볼륨 클레임(Persistent Volume Claims)
+   - 컨피그맵(ConfigMaps)
+   - 시크릿(Secrets)
+   - 서비스(Services)
+
+2. **이름 있는 API 그룹(Named API Group):** 새로운 기능과 추가 기능을 별도의 카테고리로 구성합니다.
+   - apps (디플로이먼트(Deployments), 레플리카셋(ReplicaSets), 스테이트풀셋(StatefulSets))
+   - extensions
+   - networking (네트워크 정책(Network Policies))
+   - storage
+   - authentication
+   - authorization
+
+   예를 들어 인증서 서명 요청(Certificate Signing Request)은 certificates 그룹에 속합니다.
+
+![/api/v1 엔드포인트 아래에 네임스페이스, Pod, 서비스 같은 코어 구성 요소가 배치된 Kubernetes API 계층 구조](https://kodekloud.com/kk-media/image/upload/v1752871325/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-API-Groups/frame_120.jpg)
+
+각 API 그룹 안의 리소스는 list, get, create, delete, update, watch 같은 여러 작업을 지원하는데, 이를 흔히 동사(Verb)라고 부릅니다. 다음 다이어그램은 Kubernetes API 그룹, 리소스, 동사의 관계를 보여줍니다.
+
+![Kubernetes API 그룹, 리소스, 그리고 list, get, create, delete, update, watch 같은 동작을 나타낸 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871326/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-API-Groups/frame_170.jpg)
+
+이 관계와 사용 가능한 작업에 대한 자세한 내용은 Kubernetes API 레퍼런스 문서를 참고하세요. 예를 들어 "Pod v1 core" 문서에는 그룹 정보와 API 작업 정보가 들어 있습니다.
+
+![컨트롤러를 통해 Pod를 생성하라는 경고와 API 세부 정보가 표시된 Kubernetes "Pod v1 core" 문서 페이지](https://kodekloud.com/kk-media/image/upload/v1752871327/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-API-Groups/frame_200.jpg)
+
+## Kubernetes API 서버 탐색하기
+
+사용 가능한 API 그룹을 직접 확인하려면 엔드포인트를 지정하지 않고 6443 포트로 Kubernetes API 서버에 요청합니다.
+
+```bash
+curl http://localhost:6443 -k
+{
+  "paths": [
+    "/api",
+    "/api/v1",
+    "/apis",
+    "/apis/",
+    "/healthz",
+    "/logs",
+    "/metrics",
+    "/openapi/v2",
+    "/swagger-2.0.0.json"
+  ]
+}
+```
+
+이 명령은 사용 가능한 API 그룹 목록을 돌려줍니다. 이름 있는 API 그룹에는 클러스터의 여러 기능 영역에 해당하는 추가 리소스가 들어 있습니다.
+
+### API 직접 접근 시 참고 사항
+
+위처럼 인증 없이 curl로 API에 직접 접근하면 version API 같은 일부 엔드포인트에만 접근할 수 있습니다. 다른 API에 접근하려면 인증서 파일로 인증해야 합니다.
+
+```bash
+curl http://localhost:6443 -k --key admin.key --cert admin.crt --cacert <path-to-cacert>
+```
+
+> **참고:** 원문 예시의 `curl http://localhost:6443`은 잘못된 표기입니다. API 서버의 6443 포트는 HTTPS만 받으므로 `https://`로 요청해야 합니다. 또한 최근 버전에서는 익명 사용자(`system:anonymous`)가 `/` 같은 경로에 접근하면 경로 목록 대신 **403 Forbidden**이 반환됩니다. 익명으로 접근 가능한 경로는 기본적으로 `/version`, `/healthz`, `/livez`, `/readyz` 정도입니다.
+>
+> ```bash
+> # 인증 없이 (일부 경로만 허용)
+> curl -k https://localhost:6443/version
+>
+> # 클라이언트 인증서로 인증
+> curl https://localhost:6443/apis \
+>   --key admin.key --cert admin.crt --cacert /etc/kubernetes/pki/ca.crt
+> ```
+>
+> `--cacert`로 CA 인증서를 지정하면 서버 인증서를 검증하므로 `-k`(검증 생략)는 필요 없습니다. 반대로 `kubectl proxy`(8001 포트)는 로컬에서 평문 HTTP로 열리므로 `http://`를 그대로 사용합니다.
+
+`kubectl proxy` 명령을 쓰면 이 과정을 더 간단하게 처리할 수 있습니다. 이 프록시는 kubeconfig 파일의 자격 증명(Credential)을 사용하므로 요청할 때마다 인증서를 지정할 필요가 없습니다. 프록시를 시작하려면 다음을 실행합니다.
+
+```bash
+kubectl proxy
+Starting to serve on 127.0.0.1:8001
+```
+
+프록시가 실행되면 프록시를 통해 API 서버에 접근할 수 있습니다.
+
+```bash
+curl http://localhost:8001 -k
+{
+  "paths": [
+    "/api",
+    "/api/v1",
+    "/apis",
+    "/apis/",
+    "/healthz",
+    "/logs",
+    "/metrics",
+    "/openapi/v2",
+    "/swagger-2.0.0.json"
+  ]
+}
+```
+
+"kube proxy"와 "kubectl proxy"는 이름이 비슷하지만 역할이 다릅니다.
+
+- **kube-proxy:** 여러 노드에 걸쳐 Pod와 서비스 간의 통신을 관리합니다.
+- **kubectl proxy:** Kubernetes API 서버에 안전하게 접근하기 위한 HTTP 프록시입니다.
+
+!["Kube proxy"와 "Kubectl proxy"가 서로 다른 개념이자 도구임을 나타내는 그림](https://kodekloud.com/kk-media/image/upload/v1752871328/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-API-Groups/frame_300.jpg)
+
+## 요약
+
+모든 Kubernetes 리소스는 API 그룹으로 구성됩니다. 코어 API 그룹에는 클러스터 운영에 필수적인 리소스가 있고, 이름 있는 API 그룹은 추가 기능을 체계적으로 구성합니다. 각 리소스는 list, get, create, delete, update, watch 같은 동작(동사)을 지원합니다. 다음 글에서는 인가(Authorization)가 이 API 그룹과 동사를 이용해 사용자 접근을 어떻게 제어하는지 살펴봅니다.
