@@ -1018,3 +1018,96 @@ This node has joined the cluster:
 
 Run 'kubectl get nodes' on the control-plane to see this node join the cluster.
 ```
+
+default 네임스페이스에 my-service-account라는 이름의 Service Account를 만드세요.
+그다음 default 네임스페이스에 my-service-account-token이라는 이름의 Secret을 만드세요. 이 Secret에는 해당 Service Account의 장기(만료 없는) API 토큰이 저장됩니다.
+
+Type: kubernetes.io/service-account-token
+Annotation: kubernetes.io/service-account.name: my-service-account
+
+그러면 컨트롤 플레인이 이 Secret에 토큰을 기록합니다. 쿠버네티스 1.24부터는 이 Secret이 Service Account의 secrets 필드에 추가되지 않습니다. 이 실습에서는 그 필드가 필요하지 않습니다.
+
+```bash
+$ k create secret generic my-service-account-token --type=kubernetes.io/service-account-token --dry-run=client -o yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: my-service-account-token
+type: kubernetes.io/service-account-token
+
+$ k create secret generic my-service-account-token --type=kubernetes.io/service-account-token --dry-run=client -o yaml > secret.yaml
+
+$ cat secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  annotations:
+    kubernetes.io/service-account.name: my-service-account
+  name: my-service-account-token
+type: kubernetes.io/service-account-token
+```
+
+컨트롤 플레인이 my-service-account-token Secret에 저장한 API 토큰을 읽어서 디코딩하세요. 이 토큰은 5단계에서 사용합니다.
+
+```bash
+$ k get secrets my-service-account-token -o jsonpath='{.data.token}' | base64 -d > token.txt
+
+$ cat token.txt
+eyJhbGciOiJSUzI1NiIsImtpZCI6Imh6VEtBLVpRMEx6NFNwZXdvVHRfLXlvTWtlZUdKdUJVVDlTY0otbVhqNDQifQ.eyJpc3MiOiJrdWJlcm5ldGVzL3NlcnZpY2VhY2NvdW50Iiwia3ViZXJuZXRlcy5pby9zZXJ2aWNlYWNjb3VudC9uYW1lc3BhY2UiOiJkZWZhdWx0Iiwia3ViZXJuZXRlcy5pby9zZXJ2aWNlYWNjb3VudC9zZWNyZXQubmFtZSI6Im15LXNlcnZpY2UtYWNjb3VudC10b2tlbiIsImt1YmVybmV0ZXMuaW8vc2VydmljZWFjY291bnQvc2VydmljZS1hY2NvdW50Lm5hbWUiOiJteS1zZXJ2aWNlLWFjY291bnQiLCJrdWJlcm5ldGVzLmlvL3NlcnZpY2VhY2NvdW50L3NlcnZpY2UtYWNjb3VudC51aWQiOiJhZjE1YWYzMC1mODc5LTQ4NzQtYTQ3NC1mNGZiNzBjNDQxMzkiLCJzdWIiOiJzeXN0ZW06c2VydmljZWFjY291bnQ6ZGVmYXVsdDpteS1zZXJ2aWNlLWFjY291bnQifQ.WzqFbXhHk6BhnUOPm68PrncdeA0-OW7PJlebXCW552CwUleoFSlOt3iGr4dEWAtShwRtqfoa1luR_qr_vuPteP4LECB5wfleH4TA1SBPJ_pLzMueo0dWTGelK1azejAe_N7RstzVHLSrXk6BPgqEAp4jRy6B7cFleJwx3HSqJR8c22mOlOMdUhhlF9qTc0qrseL071bRICzPyyj6QyidQRgzZCSEAZ5nTd3L4ThfROoXg2kay9ftWsfXhtfKu15aFt7gL30wvHm_X5um02cekad_MDidN8pzGFVNyIDkPhNQNp68L5P6pOz6xgZMT9Of9hMSr6cjKH6E31KjgzwYpg
+```
+
+Role과 RoleBinding을 만들어서, Service Account에 default 네임스페이스의 파드에 접근할 수 있는 특정 권한을 부여하세요.
+
+[Role]
+Role 이름: pod-reader
+네임스페이스: default
+규칙:
+리소스: pods
+동작(Verbs): get, list, watch
+
+[Role Binding]
+Role binding 이름: read-pods
+네임스페이스: default
+대상(Subject): default 네임스페이스의 ServiceAccount my-service-account
+연결할 Role(RoleRef): pod-reader라는 이름의 Role
+
+```bash
+$ k create role pod-reader --verb get,list,watch --resource pods
+role.rbac.authorization.k8s.io/pod-reader created
+
+$ k create rolebinding read-pods --role pod-reader --serviceaccount default:my-service-account
+rolebinding.rbac.authorization.k8s.io/read-pods created
+```
+
+3단계에서 구한 토큰을 사용해 curl로 Kubernetes API server를 호출하고, default 네임스페이스의 파드 목록을 조회하세요.
+
+토큰은 Authorization: Bearer 헤더에 담아서 보내세요.
+클러스터의 CA 인증서로 API server의 인증서를 검증하세요(--insecure를 쓰지 마세요).
+
+4단계에서 만든 Role은 default 네임스페이스에서만 접근 권한을 줍니다.
+
+```bash
+curl --cacert /etc/kubernetes/pki/ca.crt -X GET $APISERVER/api --header "Authorization: Bearer $(cat token.txt)"
+{
+  "kind": "APIVersions",
+  "versions": [
+    "v1"
+  ],
+  "serverAddressByClientCIDRs": [
+    {
+      "clientCIDR": "0.0.0.0/0",
+      "serverAddress": "192.168.229.69:6443"
+    }
+  ]
+}
+```
+
+default 네임스페이스에 만든 것을 모두 삭제하세요.
+
+Secret my-service-account-token
+Service Account my-service-account
+Role pod-reader와 RoleBinding read-pods
+
+```bash
+
+```
