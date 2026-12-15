@@ -1102,12 +1102,240 @@ curl --cacert /etc/kubernetes/pki/ca.crt -X GET $APISERVER/api --header "Authori
 }
 ```
 
-default 네임스페이스에 만든 것을 모두 삭제하세요.
+## RBAC
 
-Secret my-service-account-token
-Service Account my-service-account
-Role pod-reader와 RoleBinding read-pods
+dev-user라는 사용자가 생성되었고, 사용자 정보가 kubeconfig 파일에 추가되었습니다.
+이 사용자에게 부여된 권한을 확인하세요.
+이 사용자가 default 네임스페이스에서 Pod 목록을 조회(list)할 수 있는지 확인하세요.
+
+kubectl에 --as dev-user 옵션을 사용해 dev-user로서 명령을 실행하세요.
 
 ```bash
-
+$ k auth can-i list pods --as dev-user -n default
+no
 ```
+
+dev-user가 default 네임스페이스에서 Pod를 생성(create), 조회(list), 삭제(delete)할 수 있도록
+필요한 Role과 RoleBinding을 만드세요.
+
+다음 사양을 사용하세요:
+
+- Role 이름: developer, 네임스페이스: default, 리소스: pods, 동사(verbs): list, create, delete
+- RoleBinding 이름: dev-user-binding, 네임스페이스: default, 연결 대상 사용자: dev-user
+
+```bash
+$ k create role developer --resource pods --verb list,create,delete
+role.rbac.authorization.k8s.io/developer created
+
+$ k create rolebinding dev-user-binding --role developer --user=dev-user
+rolebinding.rbac.authorization.k8s.io/dev-user-binding created
+
+$ k auth can-i list pods --as dev-user
+yes
+```
+
+blue 네임스페이스에 있는 기존 Role인 developer에 새 규칙(rule)을 추가해서,
+dev-user가 blue 네임스페이스에서 Deployment를 생성(create)할 수 있는 권한을 부여하세요.
+
+API 그룹 "apps"를 추가하는 것을 잊지 마세요.
+
+```bash
+$ kubectl edit role developer -n blue
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+  namespace: blue
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - dark-blue-app
+  resources:
+  - pods
+  verbs:
+  - list
+  - get
+  - watch
+  - create
+  - delete
+- apiGroups: # deployment 항목 추가(resourceNames은 추가하지 않음)
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+
+$ kubectl auth can-i create deployments --as dev-user -n blue
+yes
+```
+
+## Cluster Roles and Role Bindings
+
+새 사용자 michelle이 팀에 합류했습니다. michelle은 클러스터의 nodes를 주로 담당할 예정입니다.
+michelle이 nodes를 get, list, watch, create, delete할 수 있도록
+ClusterRole과 ClusterRoleBinding을 만드세요.
+
+이름은 자유롭게 정해도 됩니다 (예: node-admin, michelle-binding).
+michelle 사용자를 따로 만들 필요는 없습니다. --as michelle로 테스트하세요.
+
+```bash
+$ k create clusterrole michelle --verb get,list,watch,create,delete --resource=nodes
+clusterrole.rbac.authorization.k8s.io/michelle created
+
+$ k create clusterrolebinding michelle-binding --clusterrole michelle --user michelle
+clusterrolebinding.rbac.authorization.k8s.io/michelle-binding created
+
+# auth can-i는 네임스페이스 제한되는 커맨드로 경고가 뜨는거라 무시해도 됨
+$ k auth can-i create nodes --as michelle
+Warning: resource 'nodes' is not namespace scoped
+
+yes
+```
+
+michelle의 담당 업무가 늘어나서, 이제 스토리지도 담당하게 되었습니다.
+storage-admin이라는 이름의 ClusterRole과, 이를 사용자 michelle에게 연결하는
+michelle-storage-admin이라는 이름의 ClusterRoleBinding을 만드세요.
+michelle이 persistentvolumes와 storageclasses를 get, list, watch, create, delete할 수 있어야 합니다.
+
+API 그룹과 리소스 이름은 kubectl api-resources 명령으로 확인하세요.
+규칙(rule)에서 apiGroups에는 버전 없이 그룹 이름만 씁니다
+(core 그룹은 "", 그 외에는 storage.k8s.io처럼).
+resources에는 소문자 복수형 이름을 씁니다.
+pv, sc 같은 줄임말이나 PersistentVolume 같은 Kind 이름은 RBAC 규칙에서 동작하지 않습니다.
+
+```bash
+# --resource=resource.group
+# 리소스명을 면저 쓰고 그 이후 그룹을 적어야됨 storageclasses.storage.k8s.io
+$ k create clusterrole storage-admin --verb get,list,watch,create,delete --resource persistentvolumes --resource storageclasses.storage.k8s.io
+clusterrole.rbac.authorization.k8s.io/storage-admin created
+
+$ k create clusterrolebinding michelle-storage-admin --clusterrole storage-admin --user michelle
+clusterrolebinding.rbac.authorization.k8s.io/michelle-storage-admin created
+
+$ k auth can-i create persistentvolumes --as michelle
+Warning: resource 'persistentvolumes' is not namespace scoped
+
+yes
+```
+
+## kubelet Security
+
+- `/var/lib/kubelet/config.yaml`
+
+```yaml
+authentication:
+  anonymous:
+    enabled: false # → 401 (인증 단계에서 차단)
+  webhook:
+    enabled: true
+authorization:
+  mode: Webhook # → 403 (인가 단계에서 차단)
+readOnlyPort: 0
+```
+
+| 설정                           | 결과                                     |
+| ------------------------------ | ---------------------------------------- |
+| anonymous: true + AlwaysAllow  | 누구나 모든 작업 가능 (가장 위험)        |
+| anonymous: true + Webhook      | RBAC에 실수로 anonymous 권한을 주면 노출 |
+| anonymous: false + AlwaysAllow | 인증서만 있으면 누구나 모든 작업 가능    |
+| anonymous: false + Webhook     | 권장 (인증 + 인가 모두 적용)             |
+
+1. 전체 그림: kubelet은 양방향으로 통신합니다
+
+```text
+                    ① API 서버 → kubelet (10250)
+                    kubectl logs / exec / port-forward
+   kube-apiserver ─────────────────────────────────▶ kubelet
+         ▲                                              │
+         └──────────────────────────────────────────────┘
+                    ② kubelet → API 서버 (6443)
+                    노드 상태 보고, Pod/Secret 조회
+```
+
+| 방향                 | kubelet의 역할 | 보호 장치                                           |
+| -------------------- | -------------- | --------------------------------------------------- |
+| ① API 서버 → kubelet | 서버           | kubelet의 인증·인가 설정, readOnlyPort 차단         |
+| ② kubelet → API 서버 | 클라이언트     | 클라이언트 인증서, Node Authorizer, NodeRestriction |
+
+kubelet 보안은 "kubelet을 지키는 것(①)"과 "kubelet이 뚫렸을 때 피해를 줄이는 것(②)" 두 가지입니다.
+
+2. 포트
+   | 포트 | 용도 | 프로토콜 | 인증·인가 | 보안 권장 |
+   |--------|----------------------|---------|---------|-------------------------|
+   | 10250 | full access API | HTTPS | 적용 | 인증·인가 반드시 설정 |
+   | 10255 | read-only API | HTTP | 없음 | readOnlyPort: 0 으로 차단 |
+   | 10248 | 헬스체크 (healthz) | HTTP | 없음 | 127.0.0.1에서만 리슨 (기본) |
+
+- 10250으로 할 수 있는 일: Pod 조회, exec(컨테이너 안에서 명령 실행), 로그 조회, port-forward → 뚫리면 노드 장악
+- 10255는 인증 자체가 없어서, 10250을 아무리 잠가도 Pod 스펙과 metrics가 그대로 노출됨
+
+3. 인증
+
+```yaml
+authentication:
+  anonymous:
+    enabled: false # 익명 접근 차단
+  x509:
+    clientCAFile: /etc/kubernetes/pki/ca.crt # 이 CA가 서명한 클라이언트 인증서만 인정
+  webhook:
+    enabled: true # Bearer 토큰은 API 서버에 확인 (TokenReview)
+```
+
+| 설정              | 역할                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| anonymous.enabled | true면 인증 없는 요청을 system:anonymous로 통과시킴           |
+| x509.clientCAFile | API 서버의 apiserver-kubelet-client 인증서를 검증하는 데 사용 |
+| webhook.enabled   | ServiceAccount 토큰 등을 API 서버에 물어서 검증               |
+
+4. 인가
+
+```yaml
+authorization:
+  mode: Webhook # API 서버에 SubjectAccessReview로 물어봄 (RBAC 적용)
+```
+
+| mode        | 동작                           | 보안      |
+| ----------- | ------------------------------ | --------- |
+| AlwaysAllow | 인증만 통과하면 모든 작업 허용 | 사용 금지 |
+| Webhook     | API 서버의 RBAC로 판단         | 권장      |
+
+| kubelet 경로       | RBAC 리소스   |
+| ------------------ | ------------- |
+| /pods, /run, /exec | nodes/proxy   |
+| /metrics           | nodes/metrics |
+| /stats             | nodes/stats   |
+| /logs              | nodes/log     |
+
+| 설정                       | curl -sk https://localhost:10250/pods 결과                       |
+| -------------------------- | ---------------------------------------------------------------- |
+| anonymous: true + Webhook  | Forbidden (user=system:anonymous ...) → 인가 단계에서 차단 (403) |
+| anonymous: false + Webhook | Unauthorized → 인증 단계에서 차단 (401)                          |
+
+| 인증서            | 용도                       | 위치 (kubeadm)                                  | 자동 갱신 설정           |
+| ----------------- | -------------------------- | ----------------------------------------------- | ------------------------ |
+| 클라이언트 인증서 | kubelet → API 서버         | /var/lib/kubelet/pki/kubelet-client-current.pem | rotateCertificates: true |
+| 서버 인증서       | API 서버 → kubelet (10250) | /var/lib/kubelet/pki/kubelet.crt                | serverTLSBootstrap: true |
+
+## kubectl Proxy & Port forward
+
+| 명령어               | 연결 대상        | 한 줄 설명                                 |
+| -------------------- | ---------------- | ------------------------------------------ |
+| kubectl proxy        | API 서버         | API 서버로 가는 로컬 통로 (인증 자동 처리) |
+| kubectl port-forward | Pod (Deployment) | 특정 Pod의 포트로 가는 로컬 통로           |
+
+- kubectl Proxy
+
+```bash
+kubectl proxy &                                    # 127.0.0.1:8001
+curl localhost:8001/version                        # API 서버 호출
+```
+
+- kubectl port forward
+
+```bash
+kubectl port-forward deployment/nginx 8005:80 &    # 로컬 8005 → Pod 80
+curl localhost:8005                                # nginx 응답
+```
+
+Service나 Ingress로 외부에 노출하지 않고도 Pod 안의 앱에 직접 접속할 수 있습니다. Deployment를 지정하면 그중 Pod 하나에 연결됩니다.

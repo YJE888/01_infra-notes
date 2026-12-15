@@ -1604,11 +1604,11 @@ kubeadm으로 구축한 클러스터처럼 많은 Kubernetes 환경에서는 이
      name: jane
    spec:
      groups:
-     - system:authenticated
+       - system:authenticated
      usages:
-     - digital signature
-     - key encipherment
-     - server auth
+       - digital signature
+       - key encipherment
+       - server auth
      request: <base64-encoded-CSR>
    ```
 
@@ -1629,9 +1629,9 @@ kubeadm으로 구축한 클러스터처럼 많은 Kubernetes 환경에서는 이
    > spec:
    >   request: <base64-encoded-CSR>
    >   signerName: kubernetes.io/kube-apiserver-client
-   >   expirationSeconds: 86400  # 1일
+   >   expirationSeconds: 86400 # 1일
    >   usages:
-   >   - client auth
+   >     - client auth
    > ```
    >
    > 승인 후 인증서 추출: `kubectl get csr jane -o jsonpath='{.status.certificate}' | base64 -d > jane.crt`
@@ -1681,12 +1681,12 @@ kubeadm으로 구축한 클러스터처럼 많은 Kubernetes 환경에서는 이
      name: new-user
    spec:
      groups:
-     - system:masters
-     - system:authenticated
+       - system:masters
+       - system:authenticated
      usages:
-     - digital signature
-     - key encipherment
-     - server auth
+       - digital signature
+       - key encipherment
+       - server auth
      username: kubernetes-admin
    status:
      certificate: |
@@ -1699,10 +1699,10 @@ kubeadm으로 구축한 클러스터처럼 많은 Kubernetes 환경에서는 이
        S1h6a61d9DwMEd1MGUQYFKWK1WkVmjbVRfcY3dd2xi0C1i9Dk
        L0tLS0tL1FkTQgOVSVELG5UNVE8=
      conditions:
-     - lastUpdateTime: 2019-02-13T16:37:21Z
-       message: This CSR was approved by kubectl certificate approve.
-       reason: KubectlApprove
-       type: Approved
+       - lastUpdateTime: 2019-02-13T16:37:21Z
+         message: This CSR was approved by kubectl certificate approve.
+         reason: KubectlApprove
+         type: Approved
    ```
 
 ## Kubernetes 컨트롤 플레인의 인증서 관리
@@ -1723,16 +1723,16 @@ kube-apiserver, 스케줄러(Scheduler), 컨트롤러 매니저(Controller Manag
 spec:
   containers:
     - command:
-      - kube-controller-manager
-      - --address=127.0.0.1
-      - --cluster-signing-cert-file=/etc/kubernetes/pki/ca.crt
-      - --cluster-signing-key-file=/etc/kubernetes/pki/ca.key
-      - --controllers=*,bootstrapsigner,tokencleaner
-      - --kubeconfig=/etc/kubernetes/controller-manager.conf
-      - --leader-elect=true
-      - --root-ca-file=/etc/kubernetes/pki/ca.crt
-      - --service-account-private-key-file=/etc/kubernetes/pki/sa.key
-      - --use-service-account-credentials=true
+        - kube-controller-manager
+        - --address=127.0.0.1
+        - --cluster-signing-cert-file=/etc/kubernetes/pki/ca.crt
+        - --cluster-signing-key-file=/etc/kubernetes/pki/ca.key
+        - --controllers=*,bootstrapsigner,tokencleaner
+        - --kubeconfig=/etc/kubernetes/controller-manager.conf
+        - --leader-elect=true
+        - --root-ca-file=/etc/kubernetes/pki/ca.crt
+        - --service-account-private-key-file=/etc/kubernetes/pki/sa.key
+        - --use-service-account-credentials=true
 ```
 
 이 설정 덕분에 컨트롤러 매니저가 인증서에 안전하게 서명하고 인증서 수명 주기(Lifecycle)를 관리할 수 있습니다.
@@ -1813,19 +1813,19 @@ kubeconfig 파일은 정해진 형식을 따르며 세 가지 주요 섹션으�
 apiVersion: v1
 kind: Config
 clusters:
-- name: my-kube-playground  # (값 생략…)
-- name: development
-- name: production
-- name: google
+  - name: my-kube-playground # (값 생략…)
+  - name: development
+  - name: production
+  - name: google
 contexts:
-- name: my-kube-admin@my-kube-playground
-- name: dev-user@google
-- name: prod-user@production
+  - name: my-kube-admin@my-kube-playground
+  - name: dev-user@google
+  - name: prod-user@production
 users:
-- name: my-kube-admin
-- name: admin
-- name: dev-user
-- name: prod-user
+  - name: my-kube-admin
+  - name: admin
+  - name: dev-user
+  - name: prod-user
 ```
 
 이 파일을 구성한 뒤에는 Kubernetes 오브젝트를 따로 만들 필요가 없습니다. kubectl이 파일을 읽어 정의된 설정을 자동으로 사용합니다. 기본 컨텍스트를 지정하려면 `current-context` 필드를 수정합니다. 예를 들어 "dev-user@google" 컨텍스트를 기본으로 쓰려면 다음 줄을 추가합니다.
@@ -1853,15 +1853,15 @@ apiVersion: v1
 kind: Config
 current-context: my-kube-admin@my-kube-playground
 clusters:
-- name: my-kube-playground
-- name: development
-- name: production
+  - name: my-kube-playground
+  - name: development
+  - name: production
 contexts:
-- name: my-kube-admin@my-kube-playground
-- name: prod-user@production
+  - name: my-kube-admin@my-kube-playground
+  - name: prod-user@production
 users:
-- name: my-kube-admin
-- name: prod-user
+  - name: my-kube-admin
+  - name: prod-user
 ```
 
 현재 컨텍스트를 바꾸려면 다음 명령을 실행합니다. 예를 들어 "my-kube-admin@my-kube-playground"에서 "prod-user@production"으로 전환하려면 다음과 같이 합니다.
@@ -1877,15 +1877,15 @@ apiVersion: v1
 kind: Config
 current-context: prod-user@production
 clusters:
-- name: my-kube-playground
-- name: development
-- name: production
+  - name: my-kube-playground
+  - name: development
+  - name: production
 contexts:
-- name: my-kube-admin@my-kube-playground
-- name: prod-user@production
+  - name: my-kube-admin@my-kube-playground
+  - name: prod-user@production
 users:
-- name: my-kube-admin
-- name: prod-user
+  - name: my-kube-admin
+  - name: prod-user
 ```
 
 kubeconfig 파일의 또 다른 유용한 기능은 컨텍스트에 기본 네임스페이스(Namespace)를 지정하는 것입니다. 클러스터 하나에 여러 네임스페이스가 있을 수 있는데, 기본 네임스페이스를 지정해 두면 명령마다 `--namespace` 플래그를 붙이지 않아도 됩니다.
@@ -1896,20 +1896,20 @@ kubeconfig 파일의 또 다른 유용한 기능은 컨텍스트에 기본 네�
 apiVersion: v1
 kind: Config
 clusters:
-- name: production
-  cluster:
-    certificate-authority: ca.crt
-    server: https://172.17.0.51:6443
+  - name: production
+    cluster:
+      certificate-authority: ca.crt
+      server: https://172.17.0.51:6443
 contexts:
-- name: admin@production
-  context:
-    cluster: production
-    user: admin
+  - name: admin@production
+    context:
+      cluster: production
+      user: admin
 users:
-- name: admin
-  user:
-    client-certificate: admin.crt
-    client-key: admin.key
+  - name: admin
+    user:
+      client-certificate: admin.crt
+      client-key: admin.key
 ```
 
 컨텍스트에 `namespace` 필드를 추가하면 kubectl이 자동으로 지정한 네임스페이스(이 예시에서는 "finance")를 사용합니다.
@@ -1918,21 +1918,21 @@ users:
 apiVersion: v1
 kind: Config
 clusters:
-- name: production
-  cluster:
-    certificate-authority: ca.crt
-    server: https://172.17.0.51:6443
+  - name: production
+    cluster:
+      certificate-authority: ca.crt
+      server: https://172.17.0.51:6443
 contexts:
-- name: admin@production
-  context:
-    cluster: production
-    user: admin
-    namespace: finance
+  - name: admin@production
+    context:
+      cluster: production
+      user: admin
+      namespace: finance
 users:
-- name: admin
-  user:
-    client-certificate: admin.crt
-    client-key: admin.key
+  - name: admin
+    user:
+      client-certificate: admin.crt
+      client-key: admin.key
 ```
 
 보안과 이식성을 높이려면 인증서 파일은 전체 경로로 지정하는 것이 좋습니다. 또는 `certificate-authority-data` 필드를 사용해 실제 인증서 내용을 Base64 형식으로 파일에 직접 넣을 수도 있습니다.
@@ -1943,10 +1943,10 @@ users:
 apiVersion: v1
 kind: Config
 clusters:
-- name: production
-  cluster:
-    certificate-authority: /etc/kubernetes/pki/ca.crt
-    certificate-authority-data: LS0tLS1CRUdJTiBDRVJU...
+  - name: production
+    cluster:
+      certificate-authority: /etc/kubernetes/pki/ca.crt
+      certificate-authority-data: LS0tLS1CRUdJTiBDRVJU...
 ```
 
 > **참고:** 실제 kubeconfig에서는 `certificate-authority`(파일 경로)와 `certificate-authority-data`(Base64로 인코딩한 내용) 중 **하나만** 사용합니다. 위 예시는 두 방식을 비교하려고 함께 적은 것입니다. 사용자 인증서도 같은 방식으로 `client-certificate` / `client-certificate-data`, `client-key` / `client-key-data` 중 하나를 고릅니다.
@@ -2108,3 +2108,1593 @@ curl http://localhost:8001 -k
 ## 요약
 
 모든 Kubernetes 리소스는 API 그룹으로 구성됩니다. 코어 API 그룹에는 클러스터 운영에 필수적인 리소스가 있고, 이름 있는 API 그룹은 추가 기능을 체계적으로 구성합니다. 각 리소스는 list, get, create, delete, update, watch 같은 동작(동사)을 지원합니다. 다음 글에서는 인가(Authorization)가 이 API 그룹과 동사를 이용해 사용자 접근을 어떻게 제어하는지 살펴봅니다.
+
+---
+
+# 인가 (Authorization)
+
+이 글에서는 Kubernetes가 인가(Authorization)를 처리하는 방식을 설명합니다. 앞 글에서 다룬 인증(Authentication)으로 클러스터 접근이 확인되면, 인가는 사용자(사람이든 기계든)가 클러스터 안에서 어떤 작업을 수행할 수 있는지 결정합니다.
+
+예를 들어 클러스터 관리자는 Pod, 노드(Node), 디플로이먼트(Deployment) 같은 객체를 조회, 생성, 삭제할 수 있습니다. 하지만 다른 사용자(개발자, 테스터, 다른 관리자, 또는 [Jenkins](https://learn.kodekloud.com/user/courses/jenkins)나 모니터링 도구 같은 외부 애플리케이션)에게 접근 권한을 줄 때는 권한을 제한하는 것이 모범 사례입니다. 개발자는 Pod를 조회하고 애플리케이션을 배포할 수 있어야 하지만, 클러스터 구성을 변경하거나 노드를 삭제해서는 안 됩니다. 마찬가지로 네임스페이스(Namespace)로 여러 조직이나 팀이 클러스터를 공유할 때는 각 사용자의 접근을 해당 네임스페이스로 한정해야 합니다.
+
+인가 정책으로 사용자 권한을 조정해 클러스터 보안과 운영 무결성을 유지하세요.
+
+다음은 일반적인 관리 작업 명령 예시입니다.
+
+```bash
+kubectl get pods
+# Output:
+# NAME    READY   STATUS    RESTARTS   AGE
+kubectl get nodes
+# Output:
+# NAME        STATUS   ROLES     AGE     VERSION
+# worker-1    Ready    <none>    5d21h   v1.13.0
+kubectl delete node worker-2
+# Output:
+# Node worker-2 Deleted!
+```
+
+관리자가 아닌 사용자가 같은 작업을 시도하면 인가 오류가 발생할 수 있습니다.
+
+```bash
+kubectl get pods
+kubectl get nodes
+kubectl delete node worker-2
+# Error from server (Forbidden): nodes "worker-2" is forbidden: User "developer" cannot delete resource "nodes"
+```
+
+Kubernetes는 다음과 같은 여러 인가 방식을 지원합니다.
+
+- 노드 인가(Node Authorization)
+- 속성 기반 인가(Attribute-Based Authorization, ABAC)
+- 역할 기반 접근 제어(Role-Based Access Control, RBAC)
+- 웹훅 기반 인가(Webhook-Based Authorization)
+
+## 노드 인가 (Node Authorization)
+
+Kube API 서버(Kube API Server)가 kubelet 같은 내부 구성 요소의 요청을 처리할 때는 노드 인가를 사용합니다. kubelet은 서비스(Service)와 Pod 정보를 읽고 노드 상태를 보고하는 등의 작업을 담당합니다. 이 요청들은 이름이 "system:node" 접두사로 시작하고 "system:nodes" 그룹에 속한 사용자로부터 온 것인지 확인하는 방식으로 인증됩니다.
+
+![사용자, Kube API, kubelet 간의 상호작용과 서비스, 엔드포인트, 노드, Pod에 대한 읽기/쓰기 작업을 보여주는 Kubernetes 아키텍처 그림](https://kodekloud.com/kk-media/image/upload/v1752871337/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Authorization/frame_150.jpg)
+
+kubelet이 적절한 자격 증명(Credential)으로 요청하면 노드 인가자(Node Authorizer)가 필요한 권한을 부여합니다.
+
+![사용자, Kube API, kubelet, 인증서가 관련된 노드 인가자 처리 과정과 읽기/쓰기 권한을 보여주는 그림](https://kodekloud.com/kk-media/image/upload/v1752871338/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Authorization/frame_180.jpg)
+
+## 속성 기반 인가 (Attribute-Based Authorization)
+
+외부에서의 API 접근에 대해서는 속성 기반 인가로 특정 사용자나 사용자 그룹을 권한 집합과 연결할 수 있습니다. 예를 들어 특정 개발자 사용자가 Pod를 조회, 생성, 삭제할 수 있도록 JSON 정책을 정의할 수 있습니다. 다음은 정책 파일 예시입니다.
+
+```json
+{"kind": "Policy", "spec": {"user": "dev-user", "namespace": "*", "resource": "pods", "apiGroup": "*"}}
+{"kind": "Policy", "spec": {"user": "dev-user-2", "namespace": "*", "resource": "pods", "apiGroup": "*"}}
+{"kind": "Policy", "spec": {"group": "dev-users", "namespace": "*", "resource": "pods", "apiGroup": "*"}}
+{"kind": "Policy", "spec": {"user": "security-1", "namespace": "*", "resource": "csr", "apiGroup": "*"}}
+```
+
+보안 설정을 바꿀 때마다 이 정책 파일을 수정하고 kube-apiserver를 재시작해야 합니다. 그래서 사용자와 정책이 늘어날수록 속성 기반 구성은 관리하기 어려워집니다.
+
+> **참고:** 실제 ABAC 정책 파일은 각 줄에 `"apiVersion": "abac.authorization.kubernetes.io/v1beta1"`이 필요하며, kube-apiserver에 `--authorization-mode=ABAC`와 `--authorization-policy-file=<파일 경로>`를 함께 지정해야 적용됩니다. 위 예시처럼 동사(verb) 제한이 없으면 해당 리소스에 대한 모든 작업이 허용되고, `"readonly": true`를 넣으면 조회(get/list/watch)만 허용됩니다.
+
+## 역할 기반 접근 제어 (Role-Based Access Control, RBAC)
+
+RBAC는 사용자마다 권한을 직접 연결하는 방식보다 확장성이 좋습니다. RBAC에서는 필요한 권한을 묶은 역할(Role)을 정의합니다(예: 개발자용 역할, 보안 담당자용 역할). 사용자를 역할에 할당하면, 이후 역할을 수정할 때 연결된 모든 사용자에게 즉시 반영됩니다.
+
+![개발자와 보안 담당자의 사용자 권한(Pod 조회·생성·삭제, CSR 승인 등)을 보여주는 RBAC 역할 그림](https://kodekloud.com/kk-media/image/upload/v1752871340/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Authorization/frame_290.jpg)
+
+## 웹훅 기반 인가 (Webhook-Based Authorization)
+
+인가를 외부에서 관리하고 싶다면 [Open Policy Agent(OPA)](https://www.openpolicyagent.org/) 같은 서드파티 도구를 사용할 수 있습니다. 이 경우 Kubernetes는 사용자 정보와 요청 정보를 담아 외부 시스템에 API 호출을 보내고, 외부 시스템의 결정에 따라 API 서버가 접근을 허용하거나 거부합니다.
+
+## 단순 인가 모드: AlwaysAllow와 AlwaysDeny
+
+Kubernetes에는 단순한 인가 모드 두 가지, AlwaysAllow와 AlwaysDeny도 있습니다. 이름 그대로 AlwaysAllow는 검사 없이 모든 요청을 허용하고, AlwaysDeny는 모든 요청을 차단합니다. 이 모드들은 kube-apiserver의 인가 모드(`--authorization-mode`) 옵션으로 설정합니다. 지정하지 않으면 기본값은 AlwaysAllow입니다.
+
+> **참고:** AlwaysAllow가 기본값인 것은 kube-apiserver 바이너리의 플래그 기본값 기준입니다. kubeadm으로 구성한 클러스터는 `--authorization-mode=Node,RBAC`가 기본으로 설정되어 있습니다. 확인: `grep authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml`
+
+### AlwaysAllow 모드 설정
+
+다음은 AlwaysAllow 모드를 사용하는 kube-apiserver 설정 예시입니다.
+
+```bash
+ExecStart=/usr/local/bin/kube-apiserver \
+  --advertise-address=${INTERNAL_IP} \
+  --allow-privileged=true \
+  --apiserver-count=3 \
+  --authorization-mode=AlwaysAllow \
+  --bind-address=0.0.0.0 \
+  --enable-swagger-ui=true \
+  --etcd-cafile=/var/lib/kubernetes/ca.pem \
+  --etcd-certfile=/var/lib/kubernetes/apiserver-etcd-client.crt \
+  --etcd-keyfile=/var/lib/kubernetes/apiserver-etcd-client.key \
+  --etcd-servers=https://127.0.0.1:2379 \
+  --event-ttl=1h \
+  --kubelet-certificate-authority=/var/lib/kubernetes/ca.pem \
+  --kubelet-client-certificate=/var/lib/kubernetes/apiserver-etcd-client.crt \
+  --kubelet-client-key=/var/lib/kubernetes/apiserver-etcd-client.key \
+  --service-node-port-range=30000-32767 \
+  --client-ca-file=/var/lib/kubernetes/ca.pem \
+  --tls-cert-file=/var/lib/kubernetes/apiserver.crt \
+  --tls-private-key-file=/var/lib/kubernetes/apiserver.key \
+  -v=2
+```
+
+### 여러 인가 모드 설정
+
+쉼표로 구분한 목록을 주면 여러 인가 모드를 동시에 활성화할 수 있습니다. 예를 들어 노드 인가, RBAC, 웹훅 인가를 이 순서대로 활성화하려면 kube-apiserver를 다음과 같이 설정합니다.
+
+```bash
+ExecStart=/usr/local/bin/kube-apiserver \
+  --advertise-address=${INTERNAL_IP} \
+  --allow-privileged=true \
+  --apiserver-count=3 \
+  --authorization-mode=Node,RBAC,Webhook \
+  --bind-address=0.0.0.0 \
+  --enable-swagger-ui=true \
+  --etcd-cafile=/var/lib/kubernetes/ca.pem \
+  --etcd-certfile=/var/lib/kubernetes/apiserver-etcd-client.crt \
+  --etcd-keyfile=/var/lib/kubernetes/apiserver-etcd-client.key \
+  --etcd-servers=https://127.0.0.1:2379 \
+  --event-ttl=1h \
+  --kubelet-certificate-authority=/var/lib/kubernetes/ca.pem \
+  --kubelet-client-certificate=/var/lib/kubernetes/apiserver-etcd-client.crt \
+  --kubelet-client-key=/var/lib/kubernetes/apiserver-etcd-client.key \
+  --service-node-port-range=30000-32767 \
+  --client-ca-file=/var/lib/kubernetes/ca.crt \
+  --tls-cert-file=/var/lib/kubernetes/apiserver.crt \
+  --tls-private-key-file=/var/lib/kubernetes/apiserver.key \
+  --v=2
+```
+
+여러 모드가 설정되면 API 서버는 각 요청을 지정된 순서대로 모듈에 통과시킵니다.
+
+1. 노드 인가자(Node Authorizer)가 먼저 요청을 검사합니다(노드 관련 작업에만 해당). 거부하면 다음 모듈로 넘어갑니다.
+2. RBAC가 요청을 평가합니다. 승인하면 더 이상 검사하지 않습니다.
+3. 필요하면 웹훅 인가자(Webhook Authorizer)가 최종 결정을 내립니다.
+
+어느 모듈이든 요청을 승인하면 나머지 검사는 건너뛰고 사용자에게 요청한 객체에 대한 접근이 허용됩니다.
+
+> **참고:** 정확히는 각 인가 모듈이 **허용(allow)**, **거부(deny)**, **의견 없음(no opinion)** 중 하나를 반환합니다. 원문에서 "거부하면 다음 모듈로 넘어간다"고 한 것은 실제로는 "의견 없음"인 경우입니다. 노드 인가자는 노드가 아닌 사용자의 요청에 의견 없음을 반환하므로 다음 모듈로 넘어가고, RBAC는 거부 규칙이 없어 허용하지 않으면 항상 의견 없음을 반환합니다. 모듈이 명시적으로 **거부**하면 그 자리에서 요청이 거부되고(웹훅 등에서 가능), 모든 모듈이 의견 없음이면 최종적으로 거부(403 Forbidden)됩니다.
+
+RBAC와 그 밖의 Kubernetes 보안 메커니즘은 다음 글들에서 자세히 다룹니다.
+
+---
+
+# RBAC
+
+이 강의에서는 Kubernetes의 역할 기반 접근 제어(Role-Based Access Control, RBAC)를 다룹니다. RBAC를 사용하면 특정 권한을 가진 역할(Role)을 정의하고 이를 사용자나 그룹에 바인딩(Binding)해서 클러스터 접근을 안전하게 통제할 수 있습니다. 역할 생성, 사용자에게 바인딩, 구성 확인, 특정 리소스로 접근 제한하기 순서로 살펴봅니다.
+
+## 역할 생성 (Creating a Role)
+
+Kubernetes의 역할은 YAML 파일로 정의하며, 허용되는 작업을 다음 핵심 요소로 기술합니다.
+
+- **apiVersion:** `rbac.authorization.k8s.io/v1`로 설정해야 합니다.
+- **kind:** `Role`이어야 합니다.
+- **metadata.name:** 역할 이름(예: "developer").
+- **rules:** 허용되는 API 그룹(API Group), 리소스(Resource), 동사(Verb, 작업)를 기술한 목록.
+
+예를 들어 개발자가 Pod를 관리하고 ConfigMap을 생성할 수 있도록 하는 역할은 다음과 같습니다.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "get", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["ConfigMap"]
+    verbs: ["create"]
+```
+
+> **참고:** `resources`에는 kind 이름이 아니라 **소문자 복수형 리소스 이름**을 써야 합니다. 위 예시의 `"ConfigMap"`은 매칭되지 않으므로 `"configmaps"`로 써야 실제로 동작합니다. 정확한 이름은 `kubectl api-resources`의 NAME 열에서 확인할 수 있습니다. 코어 API 그룹(Core API Group)은 `apiGroups: [""]`처럼 빈 문자열로 지정합니다.
+
+YAML 파일을 저장한 뒤(예: `developer-role.yaml`) 다음 명령으로 역할을 생성합니다.
+
+```bash
+kubectl create -f developer-role.yaml
+```
+
+역할과 역할 바인딩(RoleBinding)은 네임스페이스(Namespace) 범위 리소스입니다. 위 예시에서 metadata에 네임스페이스를 따로 지정하지 않으면 역할은 default 네임스페이스에 생성됩니다.
+
+## 사용자에게 역할 바인딩 (Binding the Role to a User)
+
+역할에 정의된 권한을 사용자에게 부여하려면 역할 바인딩을 만들어야 합니다. 역할 바인딩은 사용자(또는 그룹)를 역할에 연결합니다. 역할 바인딩 YAML에는 다음 항목이 들어갑니다.
+
+- **metadata.name:** 역할 바인딩의 고유한 이름(예: "devuser-developer-binding").
+- **subjects:** 권한을 부여받을 사용자(User), 그룹(Group), 서비스 어카운트(ServiceAccount).
+- **roleRef:** 앞에서 만든 역할에 대한 참조.
+
+다음은 "developer" 역할을 사용자 "dev-user"에게 바인딩하는 예시입니다.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devuser-developer-binding
+subjects:
+  - kind: User
+    name: dev-user
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer
+  apiGroup: rbac.authorization.k8s.io
+```
+
+다음 명령으로 역할 바인딩을 생성합니다.
+
+```bash
+kubectl create -f devuser-developer-binding.yaml
+```
+
+> **참고:** 시험에서는 YAML을 직접 쓰는 것보다 명령형(imperative) 명령이 빠릅니다.
+>
+> ```bash
+> kubectl create role developer --verb=list,get,create,update,delete --resource=pods
+> kubectl create rolebinding devuser-developer-binding --role=developer --user=dev-user
+> # 서비스 어카운트에 바인딩: --serviceaccount=<namespace>:<name>
+> ```
+>
+> 역할 바인딩의 `roleRef`는 생성 후 변경할 수 없으므로, 참조할 역할을 바꾸려면 바인딩을 삭제하고 다시 만들어야 합니다.
+
+## 역할과 바인딩 확인 (Verifying Roles and Bindings)
+
+역할과 바인딩이 정상적으로 생성되었는지 다음 명령으로 목록을 조회해 확인할 수 있습니다.
+
+현재 네임스페이스의 모든 역할 조회:
+
+```bash
+kubectl get roles
+```
+
+출력 예시:
+
+```bash
+NAME         AGE
+developer    4s
+```
+
+모든 역할 바인딩 조회:
+
+```bash
+kubectl get rolebindings
+```
+
+출력 예시:
+
+```bash
+NAME                      AGE
+devuser-developer-binding  24s
+```
+
+특정 역할의 상세 정보를 보려면 다음을 실행합니다.
+
+```bash
+kubectl describe role developer
+```
+
+허용된 리소스와 권한 등의 상세 정보가 표시됩니다.
+
+```bash
+Name:         developer
+Labels:       <none>
+Annotations:  <none>
+PolicyRule:
+  Resources  Non-Resource URLs  Resource Names  Verbs
+  --------  ------------------  --------------  -----
+  ConfigMap  []                  []              [create]
+  pods       []                  []              [list, get, create, update, delete]
+```
+
+마찬가지로 역할 바인딩의 상세 정보도 확인할 수 있습니다.
+
+```bash
+kubectl describe rolebinding devuser-developer-binding
+```
+
+출력 예시:
+
+```bash
+Name:                     devuser-developer-binding
+Labels:                   <none>
+Annotations:              <none>
+Role:
+  Kind:       Role
+  Name:       developer
+Subjects:
+  Kind  Name      Namespace
+  ----  ----      ---------
+  User  dev-user
+```
+
+## 권한 확인 (Checking Permissions)
+
+`kubectl auth can-i` 명령으로 자신이나 다른 사용자가 특정 리소스에 접근할 수 있는지 확인할 수 있습니다.
+
+디플로이먼트(Deployment)를 생성할 수 있는지 확인:
+
+```bash
+kubectl auth can-i create deployments
+```
+
+출력 예시:
+
+```bash
+yes
+```
+
+노드(Node)를 삭제할 권한이 있는지 확인:
+
+```bash
+kubectl auth can-i delete nodes
+```
+
+출력 예시:
+
+```bash
+no
+```
+
+계정을 바꾸지 않고 다른 사용자(예: "dev-user")의 권한을 확인하려면 `--as` 플래그를 사용합니다. 예를 들어 dev-user가 Pod 생성 권한은 있지만 디플로이먼트 생성 권한은 없다면 다음과 같이 나타납니다.
+
+```bash
+kubectl auth can-i create deployments
+yes
+kubectl auth can-i delete nodes
+no
+kubectl auth can-i create deployments --as=dev-user
+no
+kubectl auth can-i create pods --as=dev-user
+yes
+```
+
+필요하면 `--namespace` 플래그로 네임스페이스도 지정할 수 있습니다.
+
+> **참고:** 서비스 어카운트의 권한은 `--as=system:serviceaccount:<namespace>:<name>` 형식으로 확인합니다. 특정 사용자가 가진 전체 권한 목록은 `kubectl auth can-i --list --as=dev-user -n <namespace>`로 볼 수 있습니다.
+
+## 특정 리소스로 접근 제한 (Restricting Access to Specific Resources)
+
+Kubernetes RBAC는 권한을 세밀하게 조정할 수 있습니다. 리소스 유형 전체에 권한을 주는 대신 `resourceNames` 필드로 특정 리소스에만 권한을 제한할 수 있습니다. 예를 들어 사용자가 이름이 "blue"와 "orange"인 Pod만 다룰 수 있게 하려면 역할을 다음과 같이 정의합니다.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "create", "update"]
+    resourceNames: ["blue", "orange"]
+```
+
+이 구성은 작업 대상을 지정한 Pod로만 엄격히 제한합니다.
+
+> **참고:** `resourceNames`는 `create` 요청에는 적용되지 않습니다. 생성 시점에는 인가 단계에서 객체 이름을 알 수 없기 때문에, 위 예시의 `create`는 사실상 허용되지 않습니다. `deletecollection`도 이름으로 제한할 수 없습니다. `list`, `watch`는 제한할 수 있지만, 이때 클라이언트가 `--field-selector=metadata.name=<이름>`을 붙여 요청해야만 허용됩니다. 이름 제한은 주로 `get`, `update`, `patch`, `delete` 같은 개별 객체 작업에 사용합니다.
+
+## 마무리
+
+이 강의에서는 Kubernetes RBAC를 구성하는 방법으로 다음을 다뤘습니다.
+
+- 권한을 정의한 역할 생성
+- 역할 바인딩으로 사용자를 역할에 연결
+- `kubectl` 명령으로 역할과 권한 확인
+- 사용자 권한 점검 및 테스트
+- 보안 강화를 위해 특정 리소스로 접근 제한
+
+Kubernetes RBAC에 대한 자세한 내용은 [Kubernetes 공식 문서](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)를 참고하세요.
+
+---
+
+# 클러스터 롤과 롤 바인딩 (Cluster Roles and Role Bindings)
+
+앞 강의에서는 네임스페이스 범위의 역할(Role)과 역할 바인딩(RoleBinding)을 살펴봤습니다. 이번에는 클러스터 롤(ClusterRole)과 클러스터 롤 바인딩(ClusterRoleBinding)을 다룹니다. 네임스페이스 범위 역할은 특정 네임스페이스(Namespace)(지정하지 않으면 default 네임스페이스) 안에서 권한을 부여하지만, 클러스터 롤은 클러스터 범위(Cluster-scoped) 리소스에 대한 접근을 제어하는 데 사용합니다.
+
+## Kubernetes 리소스 분류
+
+Kubernetes 리소스는 두 그룹으로 나뉩니다.
+
+1. **네임스페이스 범위 리소스(Namespaced Resources)** (예: Pod, 레플리카셋(ReplicaSet), 잡(Job), 디플로이먼트(Deployment), 서비스(Service), 시크릿(Secret))
+2. **클러스터 범위 리소스(Cluster-scoped Resources)** (예: 노드(Node), 퍼시스턴트 볼륨(PersistentVolume), 인증서 서명 요청(CertificateSigningRequest), 네임스페이스)
+
+![Kubernetes 리소스를 "Namespaced"와 "Cluster Scoped" 그룹으로 나누고 Pod, 노드, 역할 등 구성 요소를 보여주는 그림](https://kodekloud.com/kk-media/image/upload/v1752871348/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Roles-and-Role-Bindings/frame_100.jpg)
+
+네임스페이스 범위 리소스와 그렇지 않은 리소스의 전체 목록은 다음 명령으로 볼 수 있습니다.
+
+```bash
+kubectl api-resources --namespaced=true
+kubectl api-resources --namespaced=false
+```
+
+네임스페이스 범위 리소스에는 역할과 역할 바인딩을 사용합니다. 반면 노드나 퍼시스턴트 볼륨처럼 클러스터 전체에 걸친 리소스에 권한을 주려면 클러스터 롤과 클러스터 롤 바인딩을 사용해야 합니다.
+
+## 사용 사례: 클러스터 전체 권한 부여
+
+사용자가 클러스터 전체의 노드를 조회, 생성, 삭제할 수 있도록 하는 클러스터 롤을 만들어야 한다고 가정해 봅시다. 마찬가지로 퍼시스턴트 볼륨(PV)과 퍼시스턴트 볼륨 클레임(PersistentVolumeClaim, PVC)을 관리하는 스토리지 관리자(Storage Admin) 역할이 필요할 수도 있습니다. 아래 그림은 이런 역할의 개념을 보여줍니다.
+
+![클러스터 롤 예시: "Cluster Admin"은 노드 조회·생성·삭제, "Storage Admin"은 PV 조회·생성 및 PVC 삭제가 가능함을 보여주는 그림](https://kodekloud.com/kk-media/image/upload/v1752871349/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Roles-and-Role-Bindings/frame_170.jpg)
+
+## 클러스터 롤 정의
+
+다음은 클러스터 롤을 정의하는 YAML 예시입니다. `cluster-admin-role.yaml`로 저장합니다.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-administrator
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list", "get", "create", "delete"]
+```
+
+## 사용자에게 클러스터 롤 바인딩
+
+클러스터 롤을 만든 뒤에는 클러스터 롤 바인딩을 만들어 사용자를 이 역할에 연결해야 합니다. 이 바인딩은 지정한 권한을 클러스터 전체에 부여합니다. 다음 구성을 `cluster-admin-role-binding.yaml`로 저장합니다.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cluster-admin-role-binding
+subjects:
+  - kind: User
+    name: cluster-admin
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: cluster-administrator
+  apiGroup: rbac.authorization.k8s.io
+```
+
+다음 명령으로 구성을 적용합니다.
+
+```bash
+kubectl create -f cluster-admin-role.yaml
+kubectl create -f cluster-admin-role-binding.yaml
+```
+
+> **참고:** 명령형(imperative) 명령으로도 만들 수 있습니다.
+>
+> ```bash
+> kubectl create clusterrole cluster-administrator --verb=list,get,create,delete --resource=nodes
+> kubectl create clusterrolebinding cluster-admin-role-binding --clusterrole=cluster-administrator --user=cluster-admin
+> ```
+
+클러스터 롤은 주로 클러스터 범위 리소스를 위한 것이지만, 네임스페이스 범위 리소스에 대한 권한을 부여하는 데도 사용할 수 있습니다. 이 경우 특정 네임스페이스로 접근이 제한되는 네임스페이스 범위 역할과 달리, 권한이 모든 네임스페이스에 걸쳐 적용됩니다.
+
+> **참고:** 권한 범위는 롤의 종류가 아니라 **바인딩의 종류**가 결정합니다.
+>
+> | 조합                             | 권한 범위                                               |
+> | -------------------------------- | ------------------------------------------------------- |
+> | Role + RoleBinding               | 해당 네임스페이스                                       |
+> | ClusterRole + ClusterRoleBinding | 클러스터 전체(모든 네임스페이스 + 클러스터 범위 리소스) |
+> | ClusterRole + RoleBinding        | RoleBinding이 있는 네임스페이스로 한정                  |
+> | Role + ClusterRoleBinding        | 불가능(ClusterRoleBinding은 ClusterRole만 참조 가능)    |
+>
+> ClusterRole + RoleBinding 조합은 공통 권한을 ClusterRole 하나로 정의해 두고 네임스페이스마다 재사용할 때 씁니다. 예: `kubectl create rolebinding dev-view --clusterrole=view --user=dev-user -n dev`
+
+Kubernetes는 클러스터 설정 시 여러 기본 클러스터 롤을 자동으로 생성합니다. 실습 테스트에서 이런 기본 역할을 다양한 구성으로 접하게 될 수 있습니다.
+
+> **참고:** 대표적인 기본 클러스터 롤은 `cluster-admin`(모든 권한), `admin`(네임스페이스 내 대부분의 권한), `edit`(대부분의 리소스 읽기/쓰기, Role/RoleBinding 제외), `view`(읽기 전용, Secret 제외)입니다. `system:` 접두사가 붙은 롤은 컨트롤 플레인 구성 요소용이므로 수정하지 않는 것이 좋습니다. 목록은 `kubectl get clusterroles`로 확인합니다.
+
+---
+
+# Kubelet 보안 (Kubelet Security)
+
+이 글에서는 kubelet을 다시 살펴보고, Kubernetes 노드에서 kubelet을 안전하게 구성하는 방법을 다룹니다. kubelet 접근 강화(Hardening), 현재 적용된 구성 확인, 그리고 레거시 CLI 플래그 대신 최신 구성 관리 방식인 KubeletConfiguration 사용에 초점을 맞춥니다.
+
+[CKA(Certified Kubernetes Administrator)](https://learn.kodekloud.com/user/courses/cka-certification-course-certified-kubernetes-administrator) 과정에서는 배에 비유했습니다. kubelet은 배의 선장과 같습니다. 노드 등록을 수행하고, 스케줄러(Scheduler)의 지시에 따라 컨테이너를 싣고 내리며, 노드와 컨테이너의 상태를 주기적으로 컨트롤 플레인(Control Plane)에 보고합니다. kubelet은 워커 노드(Worker Node)와 컨트롤 플레인 사이의 유일한 연결 지점이므로, 사칭이나 무단 접근을 막으려면 kube-apiserver와 kubelet 간의 모든 통신을 보호해야 합니다.
+
+kubelet이 하는 일
+
+- 노드를 클러스터에 등록합니다.
+- 노드에 스케줄된 Pod를 위해 컨테이너 런타임(Container Runtime)(containerd, Docker 등)에 이미지 풀과 컨테이너 시작을 요청합니다.
+- Pod/컨테이너 상태를 모니터링하고 노드와 Pod 상태를 kube-apiserver에 보고합니다.
+
+kubelet 설치 및 구성
+
+- 각 노드에 kubelet 바이너리가 있어야 합니다. 많은 배포판이 `kubelet`이라는 패키지를 제공합니다.
+- `kubeadm`은 노드 부트스트랩과 KubeletConfiguration 파일 생성을 도와주지만, kubelet이 서비스로 실행되도록 하는 것은 직접 챙겨야 합니다.
+- 예전에는 많은 kubelet 옵션을 systemd ExecStart의 명령줄 플래그로 전달했습니다. Kubernetes v1.10부터는 관리를 단순화하기 위해 대부분의 파라미터가 외부 KubeletConfiguration 파일(`KubeletConfiguration`)로 옮겨졌습니다.
+
+예시: 예전 방식 (systemd ExecStart에 플래그 전달)
+
+```bash
+$ wget https://storage.googleapis.com/kubernetes-release/release/v1.13.0/bin/linux/amd64/kubelet
+
+ExecStart=/usr/local/bin/kubelet \
+  --container-runtime=docker \
+  --image-pull-progress-deadline=2m \
+  --kubeconfig=/var/lib/kubelet/kubeconfig \
+  --network-plugin=cni \
+  --register-node=true \
+  --v=2 \
+  --cluster-domain=cluster.local \
+  --file-check-frequency=0s \
+  --healthz-port=10248 \
+  --cluster-dns=10.96.0.10 \
+  --http-check-frequency=0s \
+  --sync-frequency=0s
+```
+
+예시: 권장 방식 — 외부 kubelet 구성 파일을 만들고 kubelet이 이를 가리키도록 설정
+
+```bash
+ExecStart=/usr/local/bin/kubelet \
+  --container-runtime=docker \
+  --image-pull-progress-deadline=2m \
+  --kubeconfig=/var/lib/kubelet/kubeconfig \
+  --network-plugin=cni \
+  --register-node=true \
+  --v=2 \
+  --config=/var/lib/kubelet/kubelet-config.yaml
+```
+
+> **참고:** 예시의 `--container-runtime=docker`, `--image-pull-progress-deadline`, `--network-plugin=cni` 등은 dockershim과 함께 제거된 플래그(v1.24)라 최신 버전에서는 사용할 수 없습니다. 지금은 `--container-runtime-endpoint`(또는 KubeletConfiguration의 `containerRuntimeEndpoint`)로 containerd 등의 CRI 소켓을 지정합니다.
+
+kubelet-config.yaml (KubeletConfiguration은 camelCase 키를 사용)
+
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+clusterDomain: cluster.local
+fileCheckFrequency: 0s
+healthzPort: 10248
+clusterDNS:
+  - 10.96.0.10
+httpCheckFrequency: 0s
+syncFrequency: 0s
+```
+
+우선순위(Precedence) 참고
+
+- kubelet 명령줄(서비스 ExecStart)에 지정한 플래그는 외부 `KubeletConfiguration` 파일의 값보다 우선합니다. 실제로 적용되는 값을 알려면 실행 중인 프로세스와 활성 구성을 확인하세요.
+
+현재 적용된 kubelet 구성 찾기
+
+- kubelet 프로세스를 확인해 어떤 kubeconfig와 구성 파일 경로를 사용하는지 찾은 뒤, 해당 구성 파일을 확인합니다.
+
+예시: kubelet 프로세스와 구성 파일 확인
+
+```bash
+$ ps -aux | grep kubelet
+root       2095  1.8  2.4 960676 98788 ?       Ssl  02:32   0:36 /usr/bin/kubelet --bootstrap-kubeconfig=/etc/kubernetes/bootstrap-kubelet.conf --kubeconfig=/etc/kubernetes/kubelet.conf --config=/var/lib/kubelet/config.yaml --cgroup-driver=cgroupfs --cni-bin-dir=/opt/cni/bin --cni-conf-dir=/etc/cni/net.d --network-plugin=cni
+```
+
+```bash
+$ cat /var/lib/kubelet/config.yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+clusterDNS:
+  - 10.96.0.10
+clusterDomain: cluster.local
+cpuManagerReconcilePeriod: 0s
+evictionPressureTransitionPeriod: 0s
+fileCheckFrequency: 0s
+healthzBindAddress: 127.0.0.1
+healthzPort: 10248
+httpCheckFrequency: 0s
+imageMinimumGCAge: 0s
+kind: KubeletConfiguration
+nodeStatusReportFrequency: 0s
+nodeStatusUpdateFrequency: 0s
+rotateCertificates: true
+runtimeRequestTimeout: 0s
+staticPodPath: /etc/kubernetes/manifests
+streamingConnectionIdleTimeout: 0s
+syncFrequency: 0s
+volumeStatsAggPeriod: 0s
+```
+
+> **참고:** kubeadm 환경에서 플래그는 systemd 드롭인 파일(`/usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf`, 배포판에 따라 `/etc/systemd/system/kubelet.service.d/`)과 `/var/lib/kubelet/kubeadm-flags.env`에서 주입됩니다. 구성을 수정한 뒤에는 반드시 kubelet을 재시작해야 반영됩니다.
+>
+> ```bash
+> systemctl daemon-reload   # systemd 유닛/드롭인 파일을 수정한 경우
+> systemctl restart kubelet
+> systemctl status kubelet
+> ```
+
+이제 kubelet 보안, 즉 kubelet이 kube-apiserver와 권한 있는 사용자의 정당한 요청에만 응답하도록 하는 방법을 살펴봅니다.
+
+!["Kubelet – Security" 제목의 다이어그램. 왼쪽에 마스터 구성 요소(etcd, kube-apiserver, controller-manager, kube-scheduler), 오른쪽에 kubelet과 containerd가 있는 워커 노드가 있고, 옆에 "Register Node", "Create Pods", "Monitor Node & Pods" 버튼이 있음](https://mintcdn.com/kodekloud-c4ac6d9a/eM2PP7oBMCEbwAdC/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubelet-Security/kubelet-security-kubernetes-master-worker-diagram.jpg?fit=max&auto=format&n=eM2PP7oBMCEbwAdC&q=85&s=e8472609b7e572da95108639808985ad)
+
+kubelet 네트워크 엔드포인트와 위험
+
+- kubelet은 관리, 메트릭(Metrics), 디버깅용 HTTP(S) 엔드포인트를 노출합니다. 이 엔드포인트들은 보호되어야 합니다.
+  - 포트 10250 — kubelet의 HTTPS API(인증 및 인가 적용). 로그 조회, exec, 포트 포워딩(port-forward) 등 관리 기능을 제공합니다.
+  - 포트 10255 — 인증 없는 읽기 전용(Read-only) HTTP 엔드포인트(예전에는 메트릭과 Pod 정보를 노출). 활성화되어 있으면 보안 위험입니다.
+
+포트 요약
+
+| 포트  | 용도                                    | 위험 / 권장 사항                                                                    |
+| ----- | --------------------------------------- | ----------------------------------------------------------------------------------- |
+| 10250 | kubelet HTTPS API (인증 및 인가된 접근) | 정당한 kube-apiserver와 관리자 클라이언트에 필요. 강력한 인증과 인가를 사용할 것.   |
+| 10255 | kubelet 읽기 전용 HTTP API              | 인증 없는 읽기 접근 — 특별하고 보호된 필요가 없다면 비활성화(`--read-only-port=0`). |
+
+!["Kubelet" 제목의 슬라이드. 포트 10250("전체 접근을 허용하는 API 제공")과 포트 10255("인증 없는 읽기 전용 접근을 허용하는 API 제공")를 나열한 표](https://mintcdn.com/kodekloud-c4ac6d9a/eM2PP7oBMCEbwAdC/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubelet-Security/kubelet-ports-10250-10255.jpg?fit=max&auto=format&n=eM2PP7oBMCEbwAdC&q=85&s=74ef2b728b938824b70172dc11817464)
+
+kubelet은 강력한 작업을 수행할 수 있으므로 익명 또는 인증되지 않은 접근을 허용하는 것은 위험합니다. kubelet에 대한 요청은 먼저 인증(Authentication)된 뒤 인가(Authorization)되며, 두 단계 모두 강화해야 합니다.
+
+## 인증 (Authentication)
+
+- 익명 접근(Anonymous Access): 예전 kubelet 배포는 익명 요청을 허용하는 경우가 있었으며, 이런 요청은 `system:unauthenticated` 그룹의 `system:anonymous` 사용자로 매핑됩니다. 일반적으로 바람직하지 않습니다.
+- 해당 플래그나 KubeletConfiguration 필드를 설정해 익명 접근을 비활성화합니다.
+
+예시: 인증 없이 kubelet API에 curl 요청 (익명 접근이 위험한 이유)
+
+```bash
+$ curl -sk https://localhost:10250/pods/
+{"kind":"PodList","apiVersion":"v1","metadata":{},"items":[{"metadata":{"name":"kube-proxy-nngzb","generateName":"kube-proxy-","namespace":"kube-system","selfLink":"/api/v1/namespaces/kube-system/pods/kube-proxy-nngzb","uid":"3c5e5745-f67e-4f91-beb9f11d4da7a0d0","resourceVersion":"631","creationTimestamp":"..."},"spec":{...},"status":{...}}]}
+```
+
+kubelet 명령줄에서 익명 인증 비활성화:
+
+```bash
+ExecStart=/usr/local/bin/kubelet \
+  ...
+  --anonymous-auth=false
+  ...
+```
+
+또는 kubelet 구성 파일에서:
+
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication:
+  anonymous:
+    enabled: false
+```
+
+> **참고:** 익명 인증을 끈 뒤 같은 요청을 보내면 `401 Unauthorized`가 반환됩니다. 인증은 통과했지만 권한이 없으면 `403 Forbidden`이 반환되므로, 응답 코드로 어느 단계에서 막혔는지 구분할 수 있습니다.
+
+지원되는 인증 방식
+
+- 인증서 기반 인증(Certificate-based Authentication)
+  - kubelet은 신뢰하는 CA가 서명한 클라이언트 인증서를 검증합니다. kubelet의 `--client-ca-file` 플래그(또는 KubeletConfiguration의 `authentication.x509.clientCAFile`)가 클라이언트 인증서에 서명한 CA 번들을 가리키도록 설정합니다.
+  - kube-apiserver가 kubelet에 대해 클라이언트로 동작할 때는 클라이언트 인증서와 키를 제시해야 합니다(`--kubelet-client-certificate`, `--kubelet-client-key`로 설정).
+- 토큰 기반 인증(Token-based Authentication)
+  - kubelet은 토큰 인증 웹훅(Webhook)으로 베어러 토큰(Bearer Token)을 검증할 수 있습니다(`--authentication-token-webhook` 또는 해당 KubeletConfiguration 웹훅 설정으로 활성화). 웹훅은 API 서버의 TokenReview 엔드포인트에 문의합니다.
+
+중요: 인증서와 토큰 인증 어느 쪽도 요청을 수락하거나 거부하지 않으면, kubelet은 해당 요청을 익명(`system:anonymous`)으로 처리할 수 있습니다. 따라서 익명 접근 비활성화가 매우 중요합니다.
+
+![어두운 배경에 "Authentication"과 "Authorization" 두 상자가 있는 "Kubelet Security" 슬라이드](https://mintcdn.com/kodekloud-c4ac6d9a/eM2PP7oBMCEbwAdC/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubelet-Security/kubelet-security-authentication-authorization.jpg?fit=max&auto=format&n=eM2PP7oBMCEbwAdC&q=85&s=026a72886dc383f826dfbfa19af2980e)
+
+## 인가 (Authorization)
+
+- 인증 후에는 인가가 인증된 주체가 무엇을 할 수 있는지 결정합니다.
+- 예전 kubelet의 기본 인가 모드는 `AlwaysAllow`로, 인증된 모든 요청을 허용하는 위험한 기본값이었습니다.
+- `Webhook` 인가를 사용해 결정을 kube-apiserver에 위임하면 RBAC(및 다른 apiserver 기반 정책)로 kubelet 접근을 제어할 수 있습니다.
+
+예시: AlwaysAllow (권장하지 않음)
+
+```bash
+ExecStart=/usr/local/bin/kubelet \
+  ...
+  --authorization-mode=AlwaysAllow
+  ...
+```
+
+예시: Webhook 인가 (권장)
+
+```bash
+ExecStart=/usr/local/bin/kubelet \
+  ...
+  --authorization-mode=Webhook
+  ...
+```
+
+또는 kubelet 구성 파일에서:
+
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authorization:
+  mode: Webhook
+  webhook:
+    cacheAuthorizedTTL: 0s
+    cacheUnauthorizedTTL: 0s
+```
+
+> **참고:** Webhook 인가를 쓰면 kubelet은 API 서버에 SubjectAccessReview를 보내 확인합니다. 따라서 kube-apiserver가 kubelet에 접근할 때 쓰는 클라이언트 인증서(`--kubelet-client-certificate`)의 사용자에게도 `nodes/proxy` 같은 하위 리소스 권한이 있어야 `kubectl logs`, `kubectl exec`가 동작합니다. 이런 권한을 묶은 기본 클러스터 롤이 `system:kubelet-api-admin`이며, kubeadm 클러스터는 이 인증서에 필요한 권한이 기본으로 주어져 있습니다.
+
+## 읽기 전용 포트(10255)와 메트릭
+
+- 읽기 전용 HTTP 엔드포인트(10255)는 예전에 인증 없이 메트릭과 Pod 정보를 노출했습니다. 활성화되어 있으면 인증되지 않은 사용자가 민감한 정보를 가져갈 수 있습니다.
+- `--read-only-port` 플래그나 KubeletConfiguration의 `readOnlyPort`로 이 서비스를 제어합니다. `0`으로 설정하면 읽기 전용 엔드포인트가 비활성화됩니다.
+
+예시: 인증 없는 메트릭 접근 (읽기 전용 포트가 활성화된 경우)
+
+```bash
+$ curl -s http://localhost:10255/metrics | head -n 20
+# HELP apiserver_audit_event_total [ALPHA] Counter of audit events generated and sent to the audit backend.
+# TYPE apiserver_audit_event_total counter
+apiserver_audit_event_total 0
+# TYPE apiserver_client_certificate_expiration_seconds histogram
+apiserver_client_certificate_expiration_seconds_bucket{le="0"} 0
+apiserver_client_certificate_expiration_seconds_bucket{le="1800"} 0
+...
+```
+
+읽기 전용 엔드포인트 비활성화 (권장):
+
+```bash
+ExecStart=/usr/local/bin/kubelet \
+  ...
+  --read-only-port=0
+  ...
+```
+
+또는 kubelet 구성 파일에서:
+
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+readOnlyPort: 0
+```
+
+참고: 외부 `KubeletConfiguration` 파일을 사용하면 일부 필드의 기본값이 레거시 플래그 기본값과 다를 수 있습니다. 항상 각 노드에서 실제 적용된 구성을 확인하세요.
+
+> **참고:** 같은 설정이라도 플래그와 구성 파일의 기본값이 다릅니다. 시험에서는 `/var/lib/kubelet/config.yaml`에서 값이 명시되어 있는지, 그리고 ExecStart 플래그로 덮어쓰고 있지 않은지 모두 확인해야 합니다.
+>
+> | 설정           | 플래그 기본값                          | KubeletConfiguration(v1beta1) 기본값      |
+> | -------------- | -------------------------------------- | ----------------------------------------- |
+> | 익명 인증      | `--anonymous-auth=true`                | `authentication.anonymous.enabled: false` |
+> | 웹훅 토큰 인증 | `--authentication-token-webhook=false` | `authentication.webhook.enabled: true`    |
+> | 인가 모드      | `--authorization-mode=AlwaysAllow`     | `authorization.mode: Webhook`             |
+> | 읽기 전용 포트 | `--read-only-port=10255`               | `readOnlyPort: 0`                         |
+
+## 모범 사례 요약
+
+- 익명 접근 비활성화: `--anonymous-auth=false` 또는 `authentication.anonymous.enabled: false`.
+- 인증서 기반 인증(`--client-ca-file` / `authentication.x509.clientCAFile`) 또는 관리형 토큰/웹훅 방식을 사용합니다.
+- kube-apiserver가 kubelet과 통신해야 한다면 kubelet 클라이언트 인증서/키(`--kubelet-client-certificate`, `--kubelet-client-key`)를 kube-apiserver에 설정합니다.
+- 웹훅 인가(`--authorization-mode=Webhook`)를 활성화해 kube-apiserver가 kubelet 요청에 RBAC를 적용하도록 합니다.
+- 읽기 전용 포트를 비활성화(`--read-only-port=0` 또는 `readOnlyPort: 0`)해 인증 없는 데이터 접근을 막습니다.
+- kubelet 설정은 `KubeletConfiguration` 파일로 중앙화하고, 도구(kubeadm, 구성 관리 도구)로 일관되게 배포·유지합니다.
+
+모범 사례: kubelet 설정은 외부 `KubeletConfiguration` 파일로 관리하고, 강력한 인증(인증서 기반 또는 토큰 웹훅)과 웹훅 인가(RBAC)를 사용하며, 익명 접근과 읽기 전용 포트를 비활성화해 공격 표면(Attack Surface)을 줄이세요.
+
+지금까지 kubelet의 핵심 보안 통제 항목, 즉 kubelet이 수신하는 포트, 요청의 인증과 인가 방식, 위험한 기본값을 끄는 방법, 노드에서 실제 적용된 구성을 확인하는 방법을 살펴봤습니다.
+
+## 참고 자료
+
+- [Kubernetes 공식 문서](https://kubernetes.io/docs/)
+- [Kubelet 구성 파일(Kubelet Configuration)](https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/)
+
+---
+
+# Kubectl Proxy와 Port Forward
+
+이 글에서는 kubectl proxy와 port-forward 명령으로 Kubernetes API 서버(API Server)와 클러스터 내부 서비스에 안전하게 접근하는 방법을 자세히 살펴봅니다. 이 도구들은 kubeconfig 파일을 활용해 인증을 자동으로 처리하므로, 자격 증명(Credential)을 직접 지정하지 않고도 클러스터 리소스에 접근할 수 있습니다.
+
+kubectl을 실행할 때는 명령에 인증 정보를 넣을 필요가 없습니다. kubeconfig 파일에 필요한 자격 증명이 들어 있어서, 컨트롤 플레인(Control Plane) 호스트에서든 원격 워크스테이션에서든 kubectl이 클러스터의 API 서버에 연결할 수 있습니다.
+
+예를 들어 로컬 머신이나 실습 환경에서 다음 명령을 실행하면 이런 출력이 나옵니다.
+
+```bash
+kubectl get nodes
+NAME    STATUS   ROLES                  AGE   VERSION
+master  Ready    control-plane,master   25h   v1.20.1
+worker  Ready    <none>                 25h   v1.20.1
+```
+
+Kubernetes 클러스터는 VM, 사설 서버, 퍼블릭 클라우드에 있을 수도 있고 관리형 Kubernetes 서비스(Managed Kubernetes Service)로 제공될 수도 있습니다. 어떤 경우든 kubeconfig 파일에 저장된 자격 증명으로 로컬에서 kubectl로 관리할 수 있습니다.
+
+Kubernetes API 서버와 직접 상호작용하는 또 다른 방법은 6443 포트로 curl을 사용하는 것입니다. 예를 들어 다음을 실행하면:
+
+```bash
+curl http://<kube-api-server-ip>:6443 -k
+```
+
+다음과 같은 응답을 받습니다.
+
+```json
+{
+  "kind": "Status",
+  "apiVersion": "v1",
+  "metadata": {},
+  "status": "Failure",
+  "message": "forbidden: User \"system:anonymous\" cannot get path \"/\"",
+  "reason": "Forbidden",
+  "details": {},
+  "code": 403
+}
+```
+
+curl 명령에 인증 정보를 넣지 않았기 때문에 Kubernetes API가 Forbidden 상태를 반환합니다. 서비스에 접근할 때는 항상 올바른 자격 증명을 사용해야 합니다.
+
+> **참고:** API 그룹 글에서 정리했듯이 6443 포트는 HTTPS만 받으므로 `https://<kube-api-server-ip>:6443`으로 요청해야 위 응답이 나옵니다. 반면 아래의 `kubectl proxy`(8001)는 평문 HTTP이므로 `-k` 옵션은 의미가 없습니다.
+
+## Kubectl Proxy 사용
+
+kubectl proxy 명령을 쓰면 자격 증명을 직접 관리하지 않고도 API 서버에 간단히 접근할 수 있습니다. 기본적으로 8001 포트에 로컬 프록시 서비스를 띄우고, kubeconfig 파일에 지정된 클라이언트 자격 증명과 인증서를 자동으로 사용합니다.
+
+프록시를 시작하려면 다음을 실행합니다.
+
+```bash
+kubectl proxy
+```
+
+프록시가 실행 중임을 알리는 출력이 나옵니다.
+
+```bash
+Starting to serve on 127.0.0.1:8001
+```
+
+이제 프록시를 통해 API 서버의 엔드포인트를 조회할 수 있습니다. 예를 들어:
+
+```bash
+curl http://localhost:8001 -k
+```
+
+이 명령은 사용 가능한 모든 API 경로 목록을 반환합니다.
+
+```json
+{
+  "paths": [
+    "/api",
+    "/api/v1",
+    "/apis",
+    "/apis/",
+    "/healthz",
+    "/logs",
+    "/metrics",
+    "/openapi/v2",
+    "/swagger-2.0.0.json"
+  ]
+}
+```
+
+이 구성에서 로컬 프록시는 kubeconfig 파일의 자격 증명으로 Kubernetes API 서버에 요청을 전달합니다. 프록시가 루프백 주소(Loopback Address, 127.0.0.1)에 바인딩되므로 로컬 머신에서만 접근할 수 있습니다.
+
+> **참고 (보안):** kubectl proxy에 도달한 요청은 **kubeconfig 사용자의 권한(예: cluster-admin)으로** API 서버에 전달됩니다. 그래서 `kubectl proxy --address=0.0.0.0 --accept-hosts='.*'`처럼 외부 인터페이스에 열면, 그 포트에 접근할 수 있는 누구나 인증 없이 관리자 권한으로 클러스터를 조작할 수 있게 됩니다. 프록시는 기본값(127.0.0.1)으로만 띄우고, 쓰고 나면 바로 종료하세요.
+
+## Kubectl Proxy로 클러스터 서비스 접근
+
+kubectl proxy로 클러스터에 배포된 서비스에도 접근할 수 있습니다. 예를 들어 default 네임스페이스(Namespace)에 ClusterIP 타입의 Nginx 서비스가 있다고 합시다. NodePort나 LoadBalancer로 외부에 노출되지 않았더라도, 프록시를 통해 적절한 URL을 구성하면 로컬에서 접근할 수 있습니다.
+
+```bash
+curl http://localhost:8001/api/v1/namespaces/default/services/nginx/proxy/
+```
+
+응답은 다음과 같은 HTML 페이지일 수 있습니다.
+
+```html
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Welcome to nginx!</title>
+    <style>
+      body {
+        width: 35em;
+        margin: 0 auto;
+        font-family: Tahoma, Verdana, Arial, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Welcome to nginx!</h1>
+    <p>
+      If you see this page, the nginx web server is successfully installed and
+      working. Further configuration is required.
+    </p>
+    <p>
+      For online documentation and support please refer to
+      <a href="http://nginx.org/">nginx.org</a>.<br />
+      Commercial support is available at
+      <a href="http://nginx.com/">nginx.com</a>.
+    </p>
+    <p><em>Thank you for using nginx.</em></p>
+  </body>
+</html>
+```
+
+이 방식을 쓰면 서비스가 마치 로컬 머신에서 직접 실행되는 것처럼 보입니다.
+
+> **참고:** URL 형식은 `/api/v1/namespaces/<네임스페이스>/services/[<스킴>:]<서비스 이름>[:<포트 이름>]/proxy/<경로>`입니다. 서비스 포트가 여러 개라면 `services/nginx:http/proxy/`처럼 포트 이름을 붙입니다. 이 경로로 접근하려면 kubeconfig 사용자에게 `services/proxy` 하위 리소스 권한이 있어야 합니다.
+
+## 포트 포워딩으로 클러스터 서비스 접근
+
+프록시 외에도 포트 포워딩(Port Forwarding)을 사용하면 로컬 포트를 클러스터의 서비스, Pod 등 리소스의 포트에 직접 매핑할 수 있습니다. 원격에서 실행 중인 애플리케이션을 테스트할 때 특히 유용합니다.
+
+예를 들어 로컬 28080 포트의 트래픽을 Nginx 서비스의 80 포트로 전달하려면 다음을 실행합니다.
+
+```bash
+kubectl port-forward service/nginx 28080:80
+```
+
+포트 포워딩이 연결되면 다음과 같이 서비스에 접근합니다.
+
+```bash
+curl http://localhost:28080/
+```
+
+Nginx 환영 페이지가 보이면 포워딩이 정상적으로 동작하는 것입니다.
+
+```html
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Welcome to nginx!</title>
+    <style>
+      body {
+        width: 35em;
+        margin: 0 auto;
+        font-family: Tahoma, Verdana, Arial, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Welcome to nginx!</h1>
+    <p>If you see this page, the nginx web server is successfully installed</p>
+  </body>
+</html>
+```
+
+포트 포워딩은 원격 클러스터를 다룰 때 매우 유용하며, 서비스가 로컬에서 실행되는 것처럼 직접적이고 안전하게 접근할 수 있게 해 줍니다.
+
+> **참고:**
+>
+> - `service/nginx`를 지정해도 실제로는 서비스가 선택한 **Pod 하나**로 연결됩니다(로드 밸런싱 없음). 그 Pod가 재시작되면 포워딩이 끊깁니다.
+> - 트래픽은 API 서버 → kubelet(10250) 경로로 터널링되므로, 사용자에게 `pods/portforward` 하위 리소스에 대한 `create` 권한이 있어야 합니다.
+> - 기본적으로 127.0.0.1에만 바인딩됩니다. `--address 0.0.0.0`을 주면 외부에서도 접근 가능해지므로 내부 전용 서비스를 의도치 않게 노출할 수 있습니다.
+
+## 요약
+
+이 글에서는 Kubernetes 클러스터와 상호작용하는 두 가지 기본 기법을 살펴봤습니다.
+
+1. kubectl proxy로 인증 정보를 직접 넣지 않고 Kubernetes API 서버와 내부 서비스에 접근하기
+2. kubectl port-forward로 로컬 포트를 클러스터 서비스에 매핑해 원격 리소스에 로컬에서 접근하기
+
+kubectl proxy와 포트 포워딩을 활용하면 원격 클러스터 관리가 간편해지고, 진단 작업과 내부 서비스 접근을 안전하게 수행할 수 있습니다. 이 기법들을 익히면 서비스를 외부에 노출하지 않고도 클러스터를 효율적으로 관리하고 안전하게 문제를 해결하거나 테스트할 수 있습니다.
+
+## 참고 자료
+
+- [Kubernetes 공식 문서](https://kubernetes.io/docs/)
+- [Kubernetes 기본 개념(Kubernetes Basics)](https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/)
+
+---
+
+# 배포 전 플랫폼 바이너리 검증 (Verify Platform Binaries Before Deploying)
+
+이 강의에서는 Kubernetes 클러스터를 배포하기 전에 플랫폼 바이너리(Platform Binary)를 검증하는 방법을 배웁니다. 바이너리 검증은 인터넷으로 내려받는 동안 파일이 변조되지 않았음을 확인하는 중요한 보안 단계입니다.
+
+Kubernetes 플랫폼 바이너리는 [Kubernetes GitHub 릴리스 페이지](https://github.com/kubernetes/kubernetes/releases)에서 받을 수 있습니다.
+
+![Kubernetes v1.20.0 릴리스 노트. 다운로드 링크와 파일 및 클라이언트 바이너리의 SHA512 해시가 표시됨](https://kodekloud.com/kk-media/image/upload/v1752871616/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Verify-platform-binaries-before-deploying/frame_10.jpg)
+
+인터넷에서 바이너리를 내려받으면 시스템이 위험에 노출될 수 있습니다. 네트워크에 접근할 수 있는 공격자가 다운로드 요청을 가로채 정상 파일을 악성 파일로 바꿔치기할 수 있기 때문입니다. 모든 파일은 고유한 체크섬(Checksum)을 가지므로, 아주 조금만 수정되어도 완전히 다른 해시(Hash)가 나옵니다.
+
+## Kubernetes 바이너리 무결성 검증 단계
+
+1. **바이너리 다운로드**\
+   아래 예시처럼 `curl`로 Kubernetes 바이너리를 내려받습니다.
+
+   ```bash
+   curl https://dl.k8s.io/v1.20.0/kubernetes.tar.gz -L -o kubernetes.tar.gz
+   ```
+
+2. **체크섬 생성**\
+   다운로드 후 체크섬 유틸리티로 바이너리 파일의 체크섬을 생성하고, 릴리스 페이지에 게시된 해시와 비교합니다.
+
+   운영체제에 따라 다음 두 명령 중 하나를 사용합니다.
+   - **macOS와 Linux (shasum 사용):**
+
+     ```bash
+     shasum -a 512 kubernetes.tar.gz
+     ```
+
+   - **Linux (sha512sum 사용):**
+
+     ```bash
+     sha512sum kubernetes.tar.gz
+     ```
+
+선택한 체크섬 명령의 출력이 릴리스 페이지의 해시와 정확히 일치하는지 확인하세요. 일치하지 않으면 파일이 변조되었을 수 있습니다.
+
+## 명령 비교표
+
+| 운영체제    | 명령 예시                         | 설명                                     |
+| ----------- | --------------------------------- | ---------------------------------------- |
+| macOS       | `shasum -a 512 kubernetes.tar.gz` | SHA-512 체크섬으로 파일 무결성 검증      |
+| Linux       | `sha512sum kubernetes.tar.gz`     | 512비트 해시를 생성하는 대안 명령        |
+| Linux/macOS | `shasum -a 512 kubernetes.tar.gz` | 여러 시스템에서 공통으로 쓸 수 있는 명령 |
+
+이 강의에서는 보안 조치로서 Kubernetes 바이너리를 내려받고 검증하는 과정을 살펴봤습니다. 이후 배포 단계는 다음 강의에서 다룹니다.
+
+> **참고:** 최근 릴리스는 릴리스 노트에 해시를 나열하는 대신 바이너리마다 `.sha256`/`.sha512` 파일을 함께 제공합니다. 눈으로 비교하기보다 `--check`로 자동 비교하는 편이 안전합니다(파일명 앞 공백은 **두 칸**).
+>
+> ```bash
+> VER=v1.31.0
+> curl -LO https://dl.k8s.io/$VER/bin/linux/amd64/kubectl
+> curl -LO https://dl.k8s.io/$VER/bin/linux/amd64/kubectl.sha256
+> echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+> # kubectl: OK
+> ```
+>
+> 시험에서는 노드에 설치된 바이너리(`kubelet`, `kube-apiserver` 등)가 공식 릴리스와 일치하는지 확인하고, 일치하지 않는 파일을 삭제하라는 형태로 나올 수 있습니다. 이때는 먼저 `kubelet --version`으로 버전을 확인한 뒤, 같은 버전의 릴리스(`kubernetes-server-linux-amd64.tar.gz` 등)를 받아 압축을 풀고 `sha512sum`으로 두 파일의 해시를 나란히 비교합니다.
+>
+> v1.26부터는 릴리스 아티팩트에 cosign 서명도 제공되어, 해시뿐 아니라 서명 검증으로 출처까지 확인할 수 있습니다.
+
+Kubernetes 보안 관련 자세한 내용은 [Kubernetes 공식 문서](https://kubernetes.io/docs/)를 참고하세요.
+
+---
+
+# Kubernetes 릴리스 (Kubernetes Releases)
+
+이 강의에서는 Kubernetes가 릴리스를 관리하는 방식, 클러스터에서 실행 중인 버전을 확인하는 방법, 버전 번호의 의미, 그리고 호환성 정보와 릴리스 노트(Release Notes)를 찾는 곳을 다룹니다.
+
+## 클러스터 버전 확인
+
+각 노드가 보고하는 Kubernetes 버전을 보려면 다음 명령을 실행합니다.
+
+```bash
+kubectl get nodes
+```
+
+출력 예시:
+
+```bash
+$ kubectl get nodes
+NAME           STATUS   ROLES           AGE   VERSION
+controlplane   Ready    control-plane   14m   v1.33.0
+node01         Ready    <none>          13m   v1.33.0
+```
+
+각 노드가 실행 중인 Kubernetes 버전이 표시됩니다. 업그레이드를 계획하기 전에 이 명령으로 컨트롤 플레인(Control Plane)과 워커 노드(Worker Node)의 버전을 확인하세요.
+
+## 시맨틱 버저닝 (Semantic Versioning, SemVer)
+
+Kubernetes는 `vMAJOR.MINOR.PATCH` 형식의 시맨틱 버저닝을 사용합니다. 각 부분의 의미는 다음과 같습니다.
+
+| 부분          | 의미                                  | 비고                                                                |
+| ------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| 메이저(Major) | 호환성이 깨지는 변경(Breaking Change) | Kubernetes에서는 매우 드묾. 지금까지 1.x 번호를 유지하고 있음       |
+| 마이너(Minor) | 새 기능과 기능 추가                   | 보통 약 3개월마다 릴리스. API 추가와 기능 게이트(Feature Gate) 포함 |
+| 패치(Patch)   | 버그 수정과 보안 패치                 | 자주 릴리스됨. 치명적 버그와 CVE 수정에 사용                        |
+
+![시맨틱 버전 "v1.33.0"의 세 부분을 MAJOR, MINOR(기능), PATCH(버그 수정)로 표시한 인포그래픽](https://mintcdn.com/kodekloud-c4ac6d9a/WWXuSSf_CvRt0mlY/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubernetes-Releases/semver-v1-33-0-infographic.jpg?fit=max&auto=format&n=WWXuSSf_CvRt0mlY&q=85&s=c050e9ff46cd2380335fa229e3d55b90)
+
+## 릴리스 주기와 이력
+
+Kubernetes는 정해진 릴리스 주기(Release Cadence)를 따릅니다.
+
+- 마이너 릴리스는 새 기능을 도입하며 보통 몇 달 간격으로 나옵니다.
+- 패치 릴리스는 버그와 보안 문제를 수정하며 더 자주 나옵니다.
+- 프로젝트는 2015년 7월 v1.0으로 시작해 v1.20(2020년) 등을 거쳐 2025년 4월 v1.33에 이르렀습니다.
+
+Kubernetes는 기능 성숙도를 관리하기 위해 안정화 이전 단계를 둡니다.
+
+| 단계              | 의미               | 일반적인 동작                                                                 |
+| ----------------- | ------------------ | ----------------------------------------------------------------------------- |
+| 알파(Alpha)       | 초기 기능 미리보기 | 보통 기본적으로 비활성화됨. 실험적이며 변경되거나 제거될 수 있음              |
+| 베타(Beta)        | 폭넓은 테스트      | 더 많이 검증되었고 기본적으로 활성화되는 경우가 많음. 넓은 범위의 검증이 목적 |
+| 안정(Stable) / GA | 프로덕션 사용 가능 | 베타에서 안정 단계로 승격되어 완전히 지원됨                                   |
+
+전체 릴리스 노트와 과거 버전은 공식 Kubernetes 릴리스 페이지에서 볼 수 있습니다.
+
+- [Kubernetes 릴리스 (웹사이트)](https://kubernetes.io/releases/)
+- [Kubernetes GitHub 릴리스](https://github.com/kubernetes/kubernetes/releases)
+
+![Kubernetes "Release History" 웹페이지 스크린샷. 1.33, 1.32 버전 정보와 강조된 GitHub 릴리스 URL이 표시됨](https://mintcdn.com/kodekloud-c4ac6d9a/WWXuSSf_CvRt0mlY/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubernetes-Releases/kubernetes-release-history-github-screenshot.jpg?fit=max&auto=format&n=WWXuSSf_CvRt0mlY&q=85&s=5e8b8a59b4c6d3a68169334fba1d1cec)
+
+## 릴리스 아티팩트와 컴포넌트 호환성
+
+릴리스 tarball(예: `kubernetes.tar.gz`)을 내려받아 압축을 풀면, 보통 해당 Kubernetes 릴리스로 빌드된 컨트롤 플레인 바이너리가 들어 있습니다.
+
+- `kube-apiserver`
+- `kube-controller-manager`
+- `kube-scheduler`
+- `kubectl` (클라이언트 유틸리티)
+
+참고: Kubernetes와 함께 쓰는 일부 컴포넌트는 별도 프로젝트로, 버전을 독립적으로 관리합니다. 예를 들면 다음과 같습니다.
+
+- etcd 클러스터 (스토리지 백엔드)
+- CoreDNS (클러스터 DNS)
+
+이런 컴포넌트의 지원 버전은 Kubernetes 릴리스마다 다르며, 호환성 정보는 각 릴리스의 릴리스 노트에 게시됩니다.
+
+업그레이드하기 전에 항상 Kubernetes 릴리스 노트에서 호환성과 업그레이드 절차를 확인하세요. 공식 릴리스 목록: [https://kubernetes.io/releases/](https://kubernetes.io/releases/)
+
+## 업그레이드 계획과 버전 관리
+
+- `kubectl get nodes`와 `kubectl version`으로 컨트롤 플레인과 노드 버전을 확인합니다.
+- 릴리스 노트에서 필요한 컴포넌트 버전(etcd, CoreDNS)과 지원 중단(Deprecation), API 제거 사항을 확인합니다.
+- 문서화된 업그레이드 경로를 따릅니다. 컨트롤 플레인 컴포넌트를 먼저 업그레이드한 뒤 워커 노드를 업그레이드합니다.
+- 프로덕션에 적용하기 전에 스테이징(Staging) 환경에서 업그레이드를 테스트합니다.
+
+업그레이드 계획과 컨트롤 플레인·노드 간 컴포넌트 버전 관리 모범 사례는 이후 섹션에서 다룹니다.
+
+![컨트롤 플레인과 노드 도구(kube-apiserver, controller-manager, kube-scheduler, kubelet, kube-proxy, kubectl)를 버전 자리표시자와 함께 보여주고, etcd 클러스터와 CoreDNS 버전을 별도로 표시한 다이어그램](https://mintcdn.com/kodekloud-c4ac6d9a/WWXuSSf_CvRt0mlY/images/Certified-Kubernetes-Security-Specialist-CKS/Cluster-Setup-and-Hardening/Kubernetes-Releases/k8s-control-plane-etcd-coredns-diagram.jpg?fit=max&auto=format&n=WWXuSSf_CvRt0mlY&q=85&s=d4f2f6c0d807e3df395be792e6c411b3)
+
+## 참고 자료
+
+- [Kubernetes 릴리스 노트 및 변경 로그](https://kubernetes.io/releases/)
+- [Kubernetes GitHub 릴리스](https://github.com/kubernetes/kubernetes/releases)
+- [시맨틱 버저닝 명세](https://semver.org/)
+- [Kubernetes 공식 문서](https://kubernetes.io/docs/)
+
+---
+
+# 클러스터 업그레이드 절차 (Cluster Upgrade Process)
+
+이 강의에서는 Kubernetes 클러스터를 업그레이드하는 방법을 다룹니다. etcd와 CoreDNS 같은 외부 의존성은 잠시 제외하고, 핵심 컨트롤 플레인(Control Plane) 컴포넌트를 업그레이드하는 과정을 살펴봅니다. 앞 강의에서 다룬 Kubernetes 릴리스와 컴포넌트 버전 관리 내용을 바탕으로 합니다.
+
+![kube-apiserver, controller-manager, kube-scheduler, kubelet, kube-proxy, kubectl, ETCD 클러스터, CoreDNS 등 Kubernetes 컴포넌트와 버전을 보여주는 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871351/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Upgrade-Process/frame_20.jpg)
+
+모든 컴포넌트가 같은 버전으로 실행될 필요는 없습니다. 다만 주 컨트롤 플레인 컴포넌트인 kube-apiserver의 버전은 다른 컴포넌트와 같거나 높아야 합니다. 컨트롤러 매니저(Controller Manager)와 스케줄러(Scheduler)는 한 마이너 버전까지, kubelet과 kube-proxy는 두 마이너 버전까지 낮을 수 있습니다. 예를 들어 kube-apiserver가 v1.10이면 컨트롤러 매니저와 스케줄러는 v1.10 또는 v1.9, kubelet과 kube-proxy는 v1.8까지 가능합니다. 하지만 어떤 컴포넌트도 kube-apiserver보다 높은 버전(예: v1.11)이면 안 됩니다.
+
+kubectl은 예외로, apiserver보다 한 마이너 버전 높거나, 같거나, 한 마이너 버전 낮을 수 있습니다. 이렇게 허용된 버전 차이(Version Skew) 덕분에 컴포넌트를 하나씩 업그레이드하는 라이브 업그레이드가 가능합니다.
+
+| 컴포넌트                           | 허용 버전 (kube-apiserver = X 기준) |
+| ---------------------------------- | ----------------------------------- |
+| kube-apiserver                     | X                                   |
+| controller-manager, kube-scheduler | X, X-1                              |
+| kubelet, kube-proxy                | X, X-1, X-2                         |
+| kubectl                            | X+1, X, X-1                         |
+
+Kubernetes 클러스터는 한 번에 한 마이너 버전씩 업그레이드해야 전환이 매끄럽고 다운타임(Downtime)을 최소화할 수 있습니다.
+
+## 업그레이드 시점
+
+클러스터가 1.10을 실행 중이고 Kubernetes가 1.11과 1.12를 릴리스했다고 가정해 봅시다. Kubernetes는 항상 최신 세 개의 마이너 버전만 지원합니다. 예를 들어 v1.12가 최신이면 1.12, 1.11, 1.10이 지원됩니다. v1.13이 릴리스되면 지원 버전은 1.13, 1.12, 1.11이 됩니다. 현재 버전이 지원 목록에서 빠지기 전에 클러스터를 새 릴리스로 업그레이드하는 것이 좋습니다.
+
+![버전 1.10의 Kubernetes 컴포넌트(kube-apiserver, controller-manager, kube-scheduler, kubectl, kubelet, kube-proxy)와 지원 상태 변화를 보여주는 타임라인](https://kodekloud.com/kk-media/image/upload/v1752871352/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Upgrade-Process/frame_160.jpg)
+
+1.10에서 1.13으로 바로 업그레이드하는 것은 권장되지 않습니다. 대신 1.10 → 1.11 → 1.12 → 1.13처럼 한 마이너 버전씩 업그레이드합니다. 업그레이드 절차는 클러스터 구성 방식에 따라 다릅니다. 관리형 Kubernetes 클러스터(예: Google Kubernetes Engine)는 업그레이드 과정이 간단하고, kubeadm으로 배포한 클러스터는 업그레이드 계획과 실행을 돕는 도구를 쓸 수 있습니다. 수동으로 구성한 클러스터는 모든 컴포넌트를 개별적으로 업그레이드해야 합니다.
+
+## 컨트롤 플레인 업그레이드
+
+마스터 노드와 워커 노드가 1.10을 실행하며 실제 애플리케이션을 서비스하는 프로덕션 클러스터를 생각해 봅시다. 업그레이드는 크게 두 단계로 나뉩니다.
+
+1. 마스터 노드(컨트롤 플레인 컴포넌트) 업그레이드
+2. 워커 노드 업그레이드
+
+마스터 노드를 업그레이드하는 동안 컨트롤 플레인 컴포넌트(API 서버, 스케줄러, 컨트롤러 매니저)는 잠시 중단됩니다. kubectl 접근이나 새 배포 같은 관리 기능은 일시적으로 사용할 수 없지만, 워커 노드의 워크로드는 계속 사용자에게 서비스됩니다. 업그레이드 후 클러스터는 지원되는 혼합 버전 상태(예: 마스터는 v1.11, 워커는 v1.10)로 동작합니다.
+
+### 워커 노드 업그레이드 전략
+
+워커 노드를 업그레이드하는 전략은 여러 가지입니다.
+
+1. **모든 워커 노드를 동시에 업그레이드:**\
+   업그레이드가 끝날 때까지 파드를 사용할 수 없으므로 다운타임이 발생합니다.
+
+![M과 W 상자 네 개와 사용자 그룹을 가리키는 화살표로 "전략 1"을 표현한 그림](https://kodekloud.com/kk-media/image/upload/v1752871353/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Upgrade-Process/frame_320.jpg)
+
+2. **노드를 하나씩 업그레이드:**\
+   워크로드가 나머지 노드로 자동 재스케줄되므로 다운타임이 최소화됩니다.
+
+![v1.11과 v1.10 버전이 표시된 상자와 화살표로 "전략 2"를 표현한 그림](https://kodekloud.com/kk-media/image/upload/v1752871354/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Upgrade-Process/frame_360.jpg)
+
+3. **새 워커 노드 추가:**\
+   새 버전으로 노드를 배포하고 워크로드를 옮긴 뒤 기존 노드를 폐기합니다. 클라우드 환경에서 특히 효과적입니다.
+
+![M과 W 상자 세 개와 사용자 그룹을 가리키는 화살표로 "전략 3"을 표현한 그림](https://kodekloud.com/kk-media/image/upload/v1752871355/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Cluster-Upgrade-Process/frame_400.jpg)
+
+## kubeadm으로 업그레이드
+
+클러스터를 1.11에서 1.13으로 업그레이드한다고 가정합니다. kubeadm은 현재 클러스터 버전, kubeadm 도구 버전, 최신 안정 Kubernetes 버전과 필요한 단계를 보여주는 업그레이드 명령을 제공해 이 과정을 단순하게 만들어 줍니다.
+
+다음 명령으로 업그레이드를 계획합니다.
+
+```bash
+kubeadm upgrade plan
+```
+
+출력에는 다음이 포함됩니다.
+
+- 현재 클러스터 버전
+- kubeadm 도구 버전
+- 현재 시리즈의 최신 버전
+- 컨트롤 플레인 업그레이드 후 수동으로 업그레이드해야 하는 컴포넌트(보통 kubelet) 표
+
+출력 예시:
+
+```plaintext
+[preflight] Running pre-flight checks.
+[upgrade] Making sure the cluster is healthy:
+[upgrade/config] Making sure the configuration is correct:
+[upgrade] Fetching available versions to upgrade to
+[upgrade/versions] Cluster version: v1.11.8
+[upgrade/versions] kubeadm version: v1.11.3
+[upgrade/versions] Latest version in the v1.11 series: v1.11.8
+
+Components that must be upgraded manually after you have
+upgraded the control plane with 'kubeadm upgrade apply':
+COMPONENT       CURRENT   AVAILABLE
+Kubelet         3 x v1.11.3 v1.13.4
+
+Upgrade to the latest stable version:
+
+COMPONENT           CURRENT   AVAILABLE
+API Server          v1.11.8   v1.13.4
+Controller Manager  v1.11.8   v1.13.4
+Scheduler           v1.11.8   v1.13.4
+Kube Proxy          v1.11.8   v1.13.4
+CoreDNS             v1.1.3    v1.1.3
+Etcd                3.2.18    N/A
+
+You can now apply the upgrade by executing the following command:
+```
+
+진행하기 전에 kubeadm 도구 자체를 목표 버전으로 업데이트해야 합니다. kubeadm은 Kubernetes 릴리스 시리즈와 버전이 맞아야 하기 때문입니다.
+
+한 번에 한 마이너 버전만 업그레이드할 수 있다는 점을 기억하세요. v1.11에서 v1.13으로 가려면 먼저 v1.12로 업그레이드해야 합니다. 먼저 kubeadm 도구를 업그레이드합니다.
+
+```bash
+apt-get upgrade -y kubeadm=1.12.0-00
+```
+
+그다음 컨트롤 플레인 업그레이드를 적용합니다.
+
+```bash
+kubeadm upgrade apply v1.12.0
+```
+
+성공하면 다음과 비슷한 출력이 나옵니다.
+
+```plaintext
+[upgrade/successful] SUCCESS! Your cluster was upgraded to "v1.12". Enjoy!
+
+[upgrade/kubelet] Now that your control plane is upgraded, please proceed with upgrading your kubelets if you haven't already done so.
+```
+
+이 시점에서 컨트롤 플레인 컴포넌트는 1.12로 업그레이드되었습니다. 하지만 `kubectl get nodes`는 각 노드의 kubelet 버전을 보여주므로, 아직 업그레이드된 컨트롤 플레인 버전이 반영되지 않았을 수 있습니다.
+
+## kubelet 업그레이드
+
+마스터 노드에서 kubelet 프로세스가 실행 중이라면 kubelet도 업그레이드해야 합니다. kubelet 패키지를 업그레이드한 뒤 kubelet 서비스를 재시작합니다.
+
+먼저 현재 노드 버전을 확인합니다.
+
+```bash
+kubectl get nodes
+```
+
+출력 예시:
+
+```plaintext
+NAME     STATUS   ROLES    AGE   VERSION
+master   Ready    master   1d    v1.11.3
+node-1   Ready    <none>   1d    v1.11.3
+node-2   Ready    <none>   1d    v1.11.3
+```
+
+마스터 노드의 kubelet을 업그레이드합니다.
+
+```bash
+apt-get upgrade -y kubelet=1.12.0-00
+systemctl restart kubelet
+```
+
+재시작 후 업그레이드를 확인합니다.
+
+```bash
+kubectl get nodes
+```
+
+이제 출력에 다음과 같이 반영됩니다.
+
+```plaintext
+NAME     STATUS   ROLES    AGE   VERSION
+master   Ready    master   1d    v1.12.0
+node-1   Ready    <none>   1d    v1.11.3
+node-2   Ready    <none>   1d    v1.11.3
+```
+
+## 워커 노드 업그레이드
+
+다운타임을 막고 워크로드가 안전하게 재스케줄되도록 워커 노드는 하나씩 업그레이드합니다.
+
+1. **노드 드레인(Drain):**\
+   노드를 드레인하면 파드가 축출(Evict)되고 노드가 스케줄 불가(Unschedulable)로 표시됩니다.
+
+   ```bash
+   kubectl drain node-1
+   ```
+
+드레인을 하면 실행 중인 애플리케이션에 영향을 주지 않고 노드를 업그레이드할 준비를 할 수 있습니다.
+
+2. **워커 노드의 패키지 업그레이드:**\
+   kubeadm과 kubelet 패키지를 모두 업그레이드합니다.
+
+   ```bash
+   apt-get upgrade -y kubeadm=1.12.0-00
+   apt-get upgrade -y kubelet=1.12.0-00
+   kubeadm upgrade node config --kubelet-version v1.12.0
+   systemctl restart kubelet
+   ```
+
+3. **노드를 다시 스케줄 가능하게 설정:**\
+   업그레이드가 끝나면 새 파드를 받을 수 있도록 노드를 다시 활성화합니다.
+
+   ```bash
+   kubectl uncordon node-1
+   ```
+
+각 워커 노드마다 이 단계를 반복합니다. 예를 들어 node-2는 다음과 같습니다.
+
+```bash
+kubectl drain node-2
+apt-get upgrade -y kubeadm=1.12.0-00
+apt-get upgrade -y kubelet=1.12.0-00
+kubeadm upgrade node config --kubelet-version v1.12.0
+systemctl restart kubelet
+kubectl uncordon node-2
+```
+
+모든 노드를 업그레이드하면 클러스터 전체가 1.12로 실행됩니다. 이후 같은 절차를 반복해 1.12에서 1.13으로 업그레이드할 수 있습니다.
+
+## 마무리
+
+이 강의에서는 kubeadm으로 컨트롤 플레인 업그레이드를 계획하는 것부터 워커 노드를 신중하게 업그레이드하는 것까지 Kubernetes 클러스터 업그레이드의 핵심 단계를 살펴봤습니다. 한 번에 한 마이너 버전씩 업그레이드하면 클러스터를 건강하게 유지하고 애플리케이션 다운타임을 최소화할 수 있습니다.
+
+애플리케이션이 실행 중인 실제 클러스터를 직접 업그레이드해 보면서 워크로드가 어떻게 이동해 중단을 최소화하는지 관찰해 보세요.
+
+> **참고:** 강의 명령은 v1.12 시절 기준입니다. 현재(v1.2x 이후) 방식과 다른 점은 다음과 같습니다.
+>
+> - 패키지 저장소가 `pkgs.k8s.io`로 바뀌어 마이너 버전마다 저장소가 분리되어 있습니다. 업그레이드 전에 `/etc/apt/sources.list.d/kubernetes.list`의 버전(예: `v1.32` → `v1.33`)을 바꾸고 `apt-get update`를 해야 합니다. 패키지 버전 형식도 `1.33.0-1.1`처럼 바뀌었습니다(`apt-cache madison kubeadm`으로 확인).
+> - 패키지가 보통 hold 상태이므로 `apt-mark unhold kubeadm` → `apt-get install -y kubeadm=<버전>` → `apt-mark hold kubeadm` 순서로 진행합니다. `apt-get upgrade` 대신 `apt-get install`을 씁니다.
+> - 워커 노드에서는 `kubeadm upgrade node config --kubelet-version` 대신 `kubeadm upgrade node`를 사용합니다. 추가 컨트롤 플레인 노드도 `kubeadm upgrade node`를 씁니다(`apply`는 첫 번째 컨트롤 플레인 노드에서만).
+> - kubelet 업그레이드 후 `systemctl daemon-reload && systemctl restart kubelet`을 실행합니다.
+> - 컨트롤 플레인 노드의 kubelet을 업그레이드할 때도 먼저 `kubectl drain <노드> --ignore-daemonsets`로 드레인하고, 끝나면 `uncordon`합니다. 워커 노드 드레인 시에도 보통 `--ignore-daemonsets`가 필요합니다.
+> - `drain`은 컨트롤 플레인(kubectl이 있는 노드)에서 실행하고, 패키지 업그레이드는 해당 노드에 ssh로 접속해 실행합니다.
+
+## 참고 자료
+
+- [Kubernetes 공식 문서](https://kubernetes.io/docs/)
+- [Kubernetes 기초](https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/)
+- [kubeadm 업그레이드 가이드](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/)
+
+---
+
+# 데모: 클러스터 업그레이드 (Demo Cluster Upgrade)
+
+이 강의에서는 kubeadm을 사용해 Kubernetes 클러스터를 1.28에서 1.29로 업그레이드하는 과정을 시연합니다. 절차는 Kubernetes 공식 문서의 "Tasks → Administer Cluster → Administration with kubeadm → Upgrading kubeadm clusters"를 따릅니다. 문서에는 여러 버전 전환 경로가 있지만, 이 데모에서는 v1.28에서 최신 v1.29 릴리스로 올리는 경우에 집중합니다.
+
+![kubeadm 클러스터 업그레이드에 관한 Kubernetes 문서 페이지. 버전별 업그레이드 경로와 추가 자료 링크가 표시됨](https://kodekloud.com/kk-media/image/upload/v1752871356/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Demo-Cluster-Upgrade/frame_50.jpg)
+
+환경에 맞는 업그레이드 경로를 골라 안내된 명령을 따르면 됩니다. 버전이 달라도 절차는 거의 같습니다.
+
+## 사전 작업: 패키지 저장소 업데이트
+
+업그레이드를 시작하기 전에 공식 문서에서 패키지 저장소(Package Repository) 변경에 관한 중요 안내를 찾아 확인합니다. 예전에는 Kubernetes 패키지가 `apt.kubernetes.io`와 `yum.kubernetes.io`에서 제공되었지만, 이 레거시 저장소는 지원 중단(Deprecated)되었습니다. 이제 kubectl, kubeadm 같은 도구의 최신 버전은 `pkgs.k8s.io`에서 받아야 합니다.
+
+![패키지 저장소 변경에 관한 Kubernetes 문서 페이지. 레거시 저장소의 지원 중단과 새 저장소 사용 권장이 강조됨](https://kodekloud.com/kk-media/image/upload/v1752871358/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Demo-Cluster-Upgrade/frame_80.jpg)
+
+진행하기 전에 클러스터의 모든 노드에서 패키지 저장소 설정을 업데이트해야 합니다.
+
+### 운영체제 배포판 확인
+
+먼저 노드 구성을 확인합니다.
+
+```bash
+kubectl get nodes
+```
+
+노드 두 개(컨트롤 플레인 하나, 워커 노드 하나)로 된 클러스터에서 다음 명령으로 배포판을 확인할 수 있습니다.
+
+```bash
+cat /etc/*release
+```
+
+Ubuntu 20.04 같은 Debian 계열 배포판이면 문서의 Debian/Ubuntu 안내에 따라 패키지 저장소를 업데이트합니다.
+
+예를 들어 처음 설정은 다음과 같은 형태입니다.
+
+```bash
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.28/deb/ /" | sudo tee /etc/apt/sources.list.d/kubernetes.list
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.28/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+```
+
+v1.29로 업그레이드하려면 명령의 버전을 다음과 같이 바꿉니다.
+
+```bash
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.29/deb/ /" | sudo tee /etc/apt/sources.list.d/kubernetes.list
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.29/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+```
+
+컨트롤 플레인과 워커 노드 모두에서 저장소 설정을 바꾼 뒤 패키지 목록을 갱신합니다.
+
+```bash
+sudo apt-get update
+```
+
+> **참고:** 원문 강의의 명령에는 오타가 있어 위에서 바로잡았습니다(`v1.23` → `v1.28`, URL 경로 `core/stable/` → `core:/stable:/`, `apt-key add` → `gpg --dearmor`). 실제로는 `sources.list.d/kubernetes.list` 파일의 버전만 `sed`로 바꿔도 됩니다. 기존 키링(Keyring)은 마이너 버전이 달라도 그대로 쓸 수 있습니다.
+>
+> ```bash
+> sudo sed -i 's/v1.28/v1.29/' /etc/apt/sources.list.d/kubernetes.list
+> ```
+
+## 목표 버전 확인
+
+1.29 시리즈에서 사용할 수 있는 최신 버전을 확인하려면 다음 명령을 사용합니다.
+
+```bash
+sudo apt update
+sudo apt-cache madison kubeadm
+```
+
+출력 예시:
+
+```plaintext
+kubeadm | 1.29.3-1.1 | https://pkgs.k8s.io/core:/stable:/v1.29/deb  Packages
+kubeadm | 1.29.2-1.1 | https://pkgs.k8s.io/core:/stable:/v1.29/deb  Packages
+kubeadm | 1.29.1-1.1 | https://pkgs.k8s.io/core:/stable:/v1.29/deb  Packages
+kubeadm | 1.29.0-1.1 | https://pkgs.k8s.io/core:/stable:/v1.29/deb  Packages
+```
+
+가장 높은 버전(예: 1.29.3-1.1)을 골라 이후 단계에서 사용합니다.
+
+## 컨트롤 플레인 노드 업그레이드
+
+### 1단계: kubeadm 도구 업그레이드
+
+먼저 컨트롤 플레인 노드에서 kubeadm을 업데이트합니다. 버전 문자열은 최신 버전(예: 1.29.3-1.1)으로 바꿉니다.
+
+```bash
+sudo apt-mark unhold kubeadm && \
+sudo apt-get update && \
+sudo apt-get install -y kubeadm='1.29.3-1.1' && \
+sudo apt-mark hold kubeadm
+```
+
+버전을 확인합니다.
+
+```bash
+kubeadm version
+```
+
+예상 출력:
+
+```plaintext
+kubeadm version: &version.Info{Major:"1", Minor:"29", GitVersion:"v1.29.3", GitCommit:"6813625b7cd706db5c7388921be03071e14a294", GitTreeState:"clean", BuildDate:"2024-03-15T00:06:16Z", GoVersion:"go1.21.8", Compiler:"gc", Platform:"linux/amd64"}
+```
+
+### 2단계: 업그레이드 계획 확인
+
+업그레이드를 적용하기 전에 사용 가능한 업그레이드 옵션을 미리 확인합니다. 이 명령은 자동으로 업그레이드되는 컴포넌트와 수동으로 업데이트해야 하는 컴포넌트(예: kubelet)를 보여줍니다.
+
+```bash
+sudo kubeadm upgrade plan
+```
+
+출력에는 현재 클러스터가 v1.28.0이고 목표 컨트롤 플레인 버전이 v1.29.3이라고 표시됩니다. kubeadm은 보통 API 서버, 컨트롤러 매니저(Controller Manager), 스케줄러(Scheduler), kube-proxy 같은 핵심 컴포넌트를 자동으로 업그레이드하지만, kubelet은 따로 업데이트해야 합니다.
+
+### 3단계: 업그레이드 적용
+
+컨트롤 플레인 업그레이드를 시작합니다.
+
+```bash
+sudo kubeadm upgrade apply v1.29.3
+```
+
+인증서 갱신, 정적 파드 매니페스트(Static Pod Manifest) 업데이트, 컴포넌트 재시작이 진행되는 것을 지켜봅니다. 성공하면 다음과 비슷한 메시지가 나옵니다.
+
+```plaintext
+[upgrade/successful] SUCCESS! Your cluster was upgraded to "v1.29.3". Enjoy!
+[upgrade/kubelet] Now that your control plane is upgraded, please proceed with upgrading your kubelets if you haven't already done so.
+```
+
+`kubectl get nodes`로 보이는 노드 버전은 kubelet 버전이므로, kubelet 업그레이드가 끝날 때까지는 여전히 v1.28.0으로 표시됩니다.
+
+## 컨트롤 플레인 노드의 kubelet과 kubectl 업그레이드
+
+### 컨트롤 플레인 노드 드레인
+
+kubelet(컨트롤 플레인 파드 밖에서 실행됨)을 업그레이드하기 전에, 안전하게 작업할 수 있도록 컨트롤 플레인 노드를 드레인(Drain)합니다.
+
+```bash
+kubectl drain controlplane --ignore-daemonsets
+```
+
+### kubelet과 kubectl 업그레이드
+
+목표 버전을 지정해 컨트롤 플레인 노드의 kubelet과 kubectl을 업데이트합니다.
+
+```bash
+sudo apt-mark unhold kubelet kubectl && \
+sudo apt-get update && \
+sudo apt-get install -y kubelet='1.29.3-1.1' kubectl='1.29.3-1.1' && \
+sudo apt-mark hold kubelet kubectl
+```
+
+변경 사항을 적용하도록 kubelet 서비스를 재시작합니다.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+```
+
+노드 버전을 확인합니다.
+
+```bash
+kubectl get nodes
+```
+
+드레인 때문에 컨트롤 플레인 노드가 아직 "SchedulingDisabled"로 표시될 수 있으므로, uncordon해서 다시 스케줄 가능하게 합니다.
+
+```bash
+kubectl uncordon controlplane
+```
+
+## 워커 노드 업그레이드
+
+각 워커 노드도 비슷한 과정으로 업그레이드합니다.
+
+### 1단계: 워커 노드의 kubeadm 업그레이드
+
+각 워커 노드에서 kubeadm을 업그레이드합니다.
+
+```bash
+sudo apt-mark unhold kubeadm && \
+sudo apt-get update && \
+sudo apt-get install -y kubeadm='1.29.3-1.1' && \
+sudo apt-mark hold kubeadm
+```
+
+그다음 워커 노드의 업그레이드를 시작합니다.
+
+```bash
+sudo kubeadm upgrade node
+```
+
+> **참고:** 원문에는 "컨트롤 플레인 노드에서" 실행한다고 되어 있지만, `kubeadm upgrade node`는 **업그레이드할 워커 노드 자신에서** 실행합니다. 이 명령은 해당 노드의 로컬 kubelet 설정을 업그레이드합니다.
+
+### 2단계: 워커 노드 드레인
+
+kubelet을 안전하게 업그레이드하도록 워커 노드를 드레인합니다. `<node-name>`은 실제 워커 노드 이름으로 바꿉니다. 이 명령은 kubectl이 있는 컨트롤 플레인 노드에서 실행합니다.
+
+```bash
+kubectl drain <node-name> --ignore-daemonsets
+```
+
+DaemonSet이 관리하는 파드 때문에 문제가 생기면 `--ignore-daemonsets` 플래그를 제대로 붙였는지 확인하세요. 자세한 내용은 `kubectl drain --help`를 참고합니다.
+
+### 3단계: 워커 노드의 kubelet과 kubectl 업그레이드
+
+워커 노드에서 kubelet과 kubectl 패키지를 업그레이드합니다.
+
+```bash
+sudo apt-mark unhold kubelet kubectl && \
+sudo apt-get update && \
+sudo apt-get install -y kubelet='1.29.3-1.1' kubectl='1.29.3-1.1' && \
+sudo apt-mark hold kubelet kubectl
+```
+
+kubelet 서비스를 재시작합니다.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+```
+
+업그레이드가 끝나면 워커 노드를 uncordon해서 스케줄을 재개합니다.
+
+```bash
+kubectl uncordon <node-name>
+```
+
+마지막으로 모든 노드가 업그레이드되었는지 확인합니다.
+
+```bash
+kubectl get nodes
+```
+
+컨트롤 플레인과 워커 노드 모두 v1.29.3으로 표시되어야 합니다.
+
+## 요약
+
+이 강의에서는 kubeadm으로 Kubernetes 클러스터를 업그레이드하는 과정을 자세히 살펴봤습니다. 핵심 단계는 다음과 같습니다.
+
+1. 패키지 저장소를 `pkgs.k8s.io`로 업데이트합니다.
+2. 저장소에서 사용할 수 있는 목표 버전을 확인합니다.
+3. kubeadm 업데이트 → 업그레이드 적용 → kubelet과 kubectl 업데이트 순서로 컨트롤 플레인을 업그레이드합니다.
+4. kubelet 업그레이드 전에 노드를 드레인하고, 끝나면 uncordon합니다.
+5. 각 워커 노드에서 같은 과정을 반복합니다.
+
+이 단계를 따르면 클러스터의 모든 컴포넌트가 제대로 업데이트되어 새 버전과의 호환성을 유지할 수 있습니다.
