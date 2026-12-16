@@ -3698,3 +3698,907 @@ kubectl get nodes
 5. 각 워커 노드에서 같은 과정을 반복합니다.
 
 이 단계를 따르면 클러스터의 모든 컴포넌트가 제대로 업데이트되어 새 버전과의 호환성을 유지할 수 있습니다.
+
+---
+
+# 네트워크 정책 (Network Policy)
+
+이 글에서는 Kubernetes 환경에서 트래픽을 관리하고 보안을 강화하는 네트워크 정책을 다룹니다. 기본적인 네트워크와 보안 개념을 먼저 살펴본 뒤 실제 예제로 넘어갑니다.
+
+## 트래픽 흐름 이해하기
+
+웹 애플리케이션과 데이터베이스 서버 사이의 트래픽 흐름을 간단한 예로 살펴보겠습니다. 구성 요소는 다음과 같습니다.
+
+- **웹 서버(Web Server)**: 사용자에게 프론트엔드를 제공합니다.
+- **API 서버(API Server)**: 백엔드 처리를 담당합니다.
+- **데이터베이스 서버(Database Server)**: 애플리케이션 데이터를 저장합니다.
+
+> **참고:** 여기서 API 서버는 예제 애플리케이션의 백엔드 서버이며, Kubernetes 컨트롤 플레인의 kube-apiserver가 아닙니다.
+
+일반적인 트래픽 흐름은 다음과 같습니다.
+
+1. 사용자가 웹 서버의 80번 포트로 요청을 보냅니다.
+2. 웹 서버가 API 서버의 5000번 포트로 요청을 전달합니다.
+3. API 서버가 데이터베이스 서버의 3306번 포트로 쿼리한 뒤, 응답을 사용자에게 돌려줍니다.
+
+이 예에는 두 가지 트래픽 유형이 있습니다.
+
+- **인그레스(Ingress)**: 들어오는 트래픽 (예: 사용자가 웹 서버로 보내는 요청)
+- **이그레스(Egress)**: 나가는 트래픽 (예: 웹 서버가 API 서버를 호출하는 요청)
+
+인그레스와 이그레스를 정의할 때는 트래픽이 시작된 방향만 봅니다. 응답 트래픽(다이어그램에서 보통 점선으로 표시)은 이 정의에서 고려하지 않습니다.
+
+![사용자, 웹, API, 데이터베이스 사이의 인그레스와 이그레스 흐름을 포트와 함께 보여주는 네트워크 흐름 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871380/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Network-Policy/frame_80.jpg)
+
+### 구성 요소별 트래픽
+
+- **API 서버**
+  - 웹 서버에서 5000번 포트로 들어오는 인그레스 트래픽을 받습니다.
+  - 데이터베이스 서버의 3306번 포트로 이그레스 트래픽을 보냅니다.
+- **데이터베이스 서버**
+  - API 서버에서 3306번 포트로 들어오는 인그레스 트래픽만 받습니다.
+
+이 구성에 필요한 규칙은 다음과 같습니다.
+
+1. 웹 서버: 80번 포트로 들어오는 HTTP 트래픽을 허용하는 인그레스 규칙
+2. 웹 서버: API 서버의 5000번 포트로 나가는 트래픽을 허용하는 이그레스 규칙
+3. API 서버: 5000번 포트로 들어오는 트래픽을 허용하는 인그레스 규칙
+4. API 서버: 데이터베이스 서버의 3306번 포트로 나가는 트래픽을 허용하는 이그레스 규칙
+5. 데이터베이스 서버: 3306번 포트로 들어오는 트래픽을 허용하는 인그레스 규칙
+
+![웹, API, 데이터베이스 서비스가 80, 5000, 3306번 포트로 연결된 인그레스와 이그레스 트래픽 흐름을 보여주는 그림](https://kodekloud.com/kk-media/image/upload/v1752871381/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Network-Policy/frame_120.jpg)
+
+## Kubernetes의 네트워크 보안
+
+Kubernetes 클러스터에서는 노드가 여러 파드(Pod)와 서비스(Service)를 호스팅하며, 각각 IP 주소를 할당받습니다. Kubernetes 네트워킹의 핵심 전제 조건 중 하나는 사용자 지정 라우트 같은 추가 설정 없이도 파드끼리 통신할 수 있어야 한다는 것입니다.
+
+일반적으로 모든 파드는 여러 노드에 걸친 하나의 가상 사설 네트워크(Virtual Private Network)에 속하며, IP 주소, 파드 이름, 서비스를 통해 제한 없이 통신할 수 있습니다. 클러스터 안의 모든 파드와 서비스 간 트래픽을 허용하는 "모두 허용(All Allow)" 규칙이 기본값이기 때문입니다.
+
+![클라우드 모양 안에서 여러 IP 주소를 가진 노드들이 서로 연결된 "All Allow" 네트워크 보안 개념도](https://kodekloud.com/kk-media/image/upload/v1752871382/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Network-Policy/frame_210.jpg)
+
+### 네트워크 정책 적용
+
+예제의 웹 서버, API 서버, 데이터베이스 서버는 각각 별도의 파드로 배포되고, 클러스터 내부 및 외부 통신을 위한 서비스를 하나씩 가집니다. 기본 설정에서는 이 파드들이 자유롭게 통신할 수 있습니다.
+
+그런데 보안 요구 사항에 따라 프론트엔드 웹 서버가 데이터베이스 서버에 직접 접근하면 안 된다고 가정해 보겠습니다. 이때 네트워크 정책을 적용하면 데이터베이스 서버가 API 서버에서 오는 트래픽만 받도록 제한할 수 있습니다.
+
+네트워크 정책은 파드 간 통신 방식을 정의하는 Kubernetes 오브젝트입니다. 파드를 서비스나 레플리카셋(ReplicaSet)에 연결할 때처럼 레이블(Label)과 셀렉터(Selector)로 정책을 적용할 파드를 지정합니다. 예를 들어 데이터베이스 파드에 레이블을 붙이고, API 파드에서 3306번 포트로 들어오는 인그레스 트래픽만 허용하는 정책을 정의할 수 있습니다.
+
+![사용자가 80번 포트로 웹 파드에 접근하고, 웹 파드는 5000번 포트의 API 파드로, API 파드는 3306번 포트의 DB 파드로 연결되는 트래픽 흐름 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871383/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Network-Policy/frame_250.jpg)
+
+다음은 데이터베이스 파드에 대한 접근을 제한하는 네트워크 정책 정의입니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod
+      ports:
+        - protocol: TCP
+          port: 3306
+```
+
+이 YAML의 의미는 다음과 같습니다.
+
+- 정책은 `role: db` 레이블이 붙은 파드에 적용됩니다.
+- `policyTypes` 필드에 지정한 대로 인그레스 트래픽만 제한합니다. 파드에서 나가는 이그레스 트래픽은 제한하지 않습니다.
+- 인그레스 규칙은 `name: api-pod` 레이블이 붙은 파드에서 TCP 3306번 포트로 오는 트래픽만 허용합니다.
+
+인그레스나 이그레스 격리(Isolation)를 적용하려면 `policyTypes`에 명시해야 합니다. 명시하지 않으면 해당 방향의 트래픽은 격리되지 않습니다.
+
+> **참고:** 원문의 설명과 달리, `policyTypes`를 아예 생략하면 `Ingress`는 항상 기본으로 적용되고 `Egress`는 `egress` 규칙이 있을 때만 적용됩니다. 혼동을 피하려면 항상 명시하는 것이 좋습니다.
+
+다음 명령으로 정책을 적용합니다.
+
+```bash
+kubectl create -f db-policy.yaml
+```
+
+네트워크 정책은 이를 지원하는 네트워크 솔루션에서만 실제로 적용됩니다.
+
+| 네트워크 솔루션 | 네트워크 정책 지원 |
+| --------------- | ------------------ |
+| Kube-router     | 지원               |
+| Calico          | 지원               |
+| Romana          | 지원               |
+| Weave Net       | 지원               |
+| Flannel         | 미지원             |
+
+지원하지 않는 솔루션을 사용해도 정책은 오류 없이 생성되지만, 실제로 적용되지는 않습니다.
+
+![네트워크 정책을 지원하는 Kube-router, Calico, Romana, Weave-net과 지원하지 않는 Flannel을 나열한 그림](https://kodekloud.com/kk-media/image/upload/v1752871385/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Network-Policy/frame_450.jpg)
+
+## 요약
+
+이 글에서는 일반적인 네트워크 환경과 Kubernetes 클러스터에서 인그레스와 이그레스 트래픽을 관리하는 방법을 중심으로 네트워크 정책의 기초를 살펴봤습니다. 네트워크 정책을 사용하면 애플리케이션 구성 요소 사이에 허가된 트래픽만 흐르게 하여 클러스터 보안을 강화할 수 있습니다.
+
+## 참고 자료
+
+- [Kubernetes 공식 문서](https://kubernetes.io/docs/)
+
+---
+
+# 네트워크 정책 작성 (Developing Network Policies)
+
+이 강의에서는 실제 시나리오로 네트워크 정책(Network Policy)을 자세히 살펴봅니다. 웹, API, 데이터베이스 파드가 있을 때, 데이터베이스 파드가 API 파드에서 3306번 포트로 오는 트래픽만 받도록 보호하는 것이 목표입니다. 웹 파드의 트래픽은 제한 대상이 아니므로 이 정책에서는 다루지 않습니다.
+
+기본적으로 Kubernetes는 모든 파드 간 통신을 허용합니다. 접근을 제한하기 위해 먼저 레이블(Label)과 셀렉터(Selector)로 데이터베이스 파드를 지정하는 `db-policy` 네트워크 정책을 만듭니다. 예제의 데이터베이스 파드에는 `role: db` 레이블이 있습니다. 이 레이블을 기준으로 한 파드 셀렉터(Pod Selector)로 정책을 적용하면, 명시적으로 허용하기 전까지 들어오는 모든 인그레스(Ingress) 트래픽이 차단됩니다.
+
+다음은 API 파드가 3306번 포트로 데이터베이스에 쿼리할 수 있도록 허용하는 기본적인 인그레스 전용 정책입니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod
+      ports:
+        - protocol: TCP
+          port: 3306
+```
+
+이 설정에서는 `name: api-pod` 레이블이 붙은 파드에서 오는 인그레스 트래픽만 허용합니다. 인그레스 트래픽이 허용되면 그에 대한 응답 트래픽도 자동으로 허용됩니다. 따라서 데이터베이스 파드가 직접 연결을 시작하는 경우(예: API 호출)가 아니라면 이그레스(Egress) 규칙은 필요하지 않습니다.
+
+데이터베이스 파드가 외부로 연결을 시작해야 하고 그 트래픽을 제어하려면 별도의 이그레스 규칙을 정의해야 합니다.
+
+## 추가 셀렉터 사용
+
+### 네임스페이스 셀렉터 (Namespace Selector)
+
+더 세밀한 제어가 필요한 경우도 많습니다. 예를 들어 여러 네임스페이스(dev, test, prod)에 API 파드가 있지만, prod 네임스페이스의 API 파드만 데이터베이스 파드에 연결할 수 있게 하려 한다고 가정해 보겠습니다. 이때는 인그레스 규칙에서 네임스페이스 셀렉터와 파드 셀렉터를 함께 사용합니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod
+          namespaceSelector:
+            matchLabels:
+              name: prod
+      ports:
+        - protocol: TCP
+          port: 3306
+```
+
+이 설정에서는 파드가 두 조건을 모두 만족해야 트래픽이 허용됩니다. 즉, 파드에 `name: api-pod` 레이블이 있고, 그 파드가 `name: prod` 레이블이 붙은 네임스페이스에 있어야 합니다.
+
+1. DB와 API가 모두 prod에 있는 경우
+
+```mermaid
+flowchart LR
+    subgraph PROD1["① namespace: prod"]
+        API1["③ API 파드<br/>name: api-pod"]
+        OTHER1["그 외 파드"]
+        DB1[("② DB 파드<br/>role: db")]
+    end
+    API1 -->|"④ TCP 3306 허용"| DB1
+    OTHER1 -.->|"차단"| DB1
+```
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+  namespace: prod # ① 정책 위치 (= DB 파드 위치)
+spec:
+  podSelector:
+    matchLabels:
+      role: db # ② 보호 대상
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod # ③ 허용할 출발지 (같은 prod 안)
+      ports:
+        - protocol: TCP
+          port: 3306 # ④ 허용할 포트
+```
+
+2. DB는 db, API는 prod에 있는 경우
+
+```mermaid
+flowchart LR
+    subgraph PROD2["④ namespace: prod"]
+        API2["③ API 파드<br/>name: api-pod"]
+        OTHER2["그 외 파드"]
+    end
+    subgraph DBNS["① namespace: db"]
+        DB2[("② DB 파드<br/>role: db")]
+    end
+    API2 -->|"⑤ TCP 3306 허용"| DB2
+    OTHER2 -.->|"차단"| DB2
+```
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+  namespace: db # ① 정책 위치 (= DB 파드 위치)
+spec:
+  podSelector:
+    matchLabels:
+      role: db # ② 보호 대상
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod # ③ 허용할 출발지 파드
+          namespaceSelector: # 앞에 "-"가 없으므로 ③ AND ④
+            matchLabels:
+              kubernetes.io/metadata.name: prod # ④ 출발지 네임스페이스
+      ports:
+        - protocol: TCP
+          port: 3306 # ⑤ 허용할 포트
+```
+
+셀렉터 구조를 작성할 때는 주의해야 합니다. 파드 셀렉터와 네임스페이스 셀렉터를 각각 대시(`-`)가 붙은 별도의 목록 항목으로 나누면 OR 조건이 되어, 의도하지 않은 출처까지 허용할 수 있습니다.
+
+```yaml
+# AND: 대시가 하나 → prod 네임스페이스에 있는 api-pod만 허용
+- from:
+    - podSelector:
+        matchLabels:
+          name: api-pod
+      namespaceSelector:
+        matchLabels:
+          name: prod
+
+# OR: 대시가 둘 → 정책과 같은 네임스페이스의 api-pod 또는 prod 네임스페이스의 모든 파드 허용
+- from:
+    - podSelector:
+        matchLabels:
+          name: api-pod
+    - namespaceSelector:
+        matchLabels:
+          name: prod
+```
+
+> **참고:**
+>
+> - `namespaceSelector` 없이 `podSelector`만 쓰면 **정책이 있는 네임스페이스의 파드**만 선택합니다.
+> - `namespaceSelector`는 네임스페이스의 이름이 아니라 **레이블**과 비교합니다. `name: prod` 레이블은 자동으로 생기지 않으므로 `kubectl label namespace prod name=prod`로 직접 붙이거나, 자동으로 붙는 `kubernetes.io/metadata.name: prod` 레이블을 사용합니다.
+
+### IP 블록 (IP Block)
+
+백업 서버 같은 외부 리소스가 데이터베이스 파드에 접근하도록 허용해야 할 때도 있습니다. 백업 서버는 Kubernetes 클러스터 외부에 있으므로 파드 셀렉터나 네임스페이스 셀렉터를 사용할 수 없습니다. 대신 IP 블록으로 허용할 주소를 지정합니다. 백업 서버의 IP 주소가 192.168.5.10이라면 인그레스 규칙은 다음과 같습니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 192.168.5.10/32
+      ports:
+        - protocol: TCP
+          port: 3306
+```
+
+### 셀렉터 조합
+
+여러 셀렉터를 하나의 항목으로 묶거나(AND 조건) 별도 항목으로 나눌 수 있습니다(OR 조건). 다음 예제는 묶은 항목과 특정 IP 블록 항목을 함께 사용합니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod
+          namespaceSelector:
+            matchLabels:
+              name: prod
+        - ipBlock:
+            cidr: 192.168.5.10/32
+      ports:
+        - protocol: TCP
+          port: 3306
+```
+
+이 설정에서는 prod 네임스페이스의 API 파드에서 온 트래픽이거나, 지정한 IP 블록에서 온 트래픽이면 허용됩니다.
+
+> **참고:** 원문의 이 예제와 다음 이그레스 예제에는 인그레스의 `ports`가 `ingress`와 같은 수준으로 잘못 들여쓰기되어 있어 바로잡았습니다. `ports`는 `from`(또는 `to`)과 같은 수준에 있어야 합니다.
+
+## 이그레스 규칙 추가
+
+데이터베이스 파드가 외부 백업 서버로 백업을 전송하는 것처럼 직접 외부 연결을 시작해야 하는 상황을 생각해 보겠습니다. 이 트래픽은 데이터베이스 파드에서 시작되므로 이그레스 규칙이 필요합니다.
+
+하나의 네트워크 정책에서 인그레스와 이그레스 규칙을 모두 사용하려면 `policyTypes` 배열에 `Egress`를 추가하고 `egress` 섹션을 정의합니다. 다음 예제에서는 데이터베이스 파드가 IP 블록으로 지정한 외부 백업 서버의 80번 포트로 트래픽을 보낼 수 있습니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-policy
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              name: api-pod
+          namespaceSelector:
+            matchLabels:
+              name: prod
+        - ipBlock:
+            cidr: 192.168.5.10/32
+      ports:
+        - protocol: TCP
+          port: 3306
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 192.168.5.10/32
+      ports:
+        - protocol: TCP
+          port: 80
+```
+
+이 정책의 효과는 다음과 같습니다.
+
+- prod 네임스페이스의 API 파드 또는 지정한 외부 IP에서 오는 트래픽만 데이터베이스 파드의 3306번 포트에 접근할 수 있습니다.
+- 데이터베이스 파드에서 지정한 외부 백업 서버의 80번 포트로 나가는 연결이 허용됩니다.
+
+> **참고:** `Egress`를 추가하면 허용하지 않은 나가는 트래픽은 DNS 조회까지 모두 차단됩니다. 파드가 서비스 이름이나 도메인으로 통신해야 한다면 DNS용 53번 포트(UDP/TCP)도 이그레스 규칙에서 허용해야 합니다.
+
+포트 공용
+
+- 웹 파드와 모니터링 파드가 80과 9100을 둘 다 쓸 수 있습니다.
+
+```yaml
+ingress:
+  - from: # 규칙 1
+      - podSelector:
+          matchLabels:
+            app: web
+      - podSelector:
+          matchLabels:
+            app: prometheus
+    ports:
+      - protocol: TCP
+        port: 80
+      - protocol: TCP
+        port: 9100
+```
+
+포트 분리
+
+- 웹은 80만, Prometheus는 9100만 허용됩니다.
+
+```yaml
+ingress:
+  - from: # 규칙 1
+      - podSelector:
+          matchLabels:
+            app: web
+    ports:
+      - protocol: TCP
+        port: 80
+  - from: # 규칙 2
+      - podSelector:
+          matchLabels:
+            app: prometheus
+    ports:
+      - protocol: TCP
+        port: 9100
+```
+
+한쪽 규칙에만 ports가 없는 경우
+
+```yaml
+ingress:
+  - from: # 규칙 1: 3306만
+      - podSelector:
+          matchLabels:
+            name: api-pod
+    ports:
+      - protocol: TCP
+        port: 3306
+  - from: # 규칙 2: 모든 포트
+      - ipBlock:
+          cidr: 192.168.5.10/32
+```
+
+## 참고 자료
+
+- [Kubernetes 네트워크 정책 공식 문서](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+
+---
+
+# 인그레스 (Ingress)
+
+이 글에서는 Kubernetes 서비스(Service)를 다시 살펴보고, 클러스터 애플리케이션에 대한 외부 접근을 관리하는 핵심 구성 요소인 인그레스를 이해하고 구현하는 방법을 다룹니다.
+
+> **참고:** 앞에서 다룬 네트워크 정책의 `ingress`는 "들어오는 트래픽"의 방향을 뜻하고, 여기서 다루는 인그레스는 외부 HTTP/HTTPS 요청을 서비스로 라우팅하는 별도의 Kubernetes 오브젝트입니다.
+
+## 인그레스가 필요한 이유
+
+myonlinestore.com이라는 온라인 쇼핑몰 애플리케이션을 배포한다고 가정해 보겠습니다. 먼저 애플리케이션을 Docker 이미지로 빌드하고, 디플로이먼트(Deployment)를 통해 클러스터에 파드로 배포합니다. 애플리케이션에 MySQL 데이터베이스가 필요하므로 MySQL도 파드로 배포하고, ClusterIP 서비스로 클러스터 내부에만 노출합니다.
+
+### NodePort로 노출
+
+외부에서 접근할 수 있도록 높은 번호의 포트(예: 38080)로 애플리케이션을 노출하는 NodePort 서비스를 만듭니다. 이제 사용자는 `http://<node-IP>:38080`으로 접근할 수 있습니다. 파드 레플리카 수를 늘려도 서비스가 트래픽을 분산해 줍니다.
+
+> **참고:** NodePort의 기본 허용 범위는 30000~32767입니다. 예제의 38080은 이 범위를 벗어나므로, 실제로 사용하려면 kube-apiserver의 `--service-node-port-range`를 변경해야 합니다.
+
+운영 환경에서는 보통 다음과 같은 구성이 더 필요합니다.
+
+```mermaid
+flowchart TB
+    U["사용자<br/>my-online-store.com"] -->|"① 80"| P["proxy-server<br/>(클러스터 외부)"]
+    subgraph K8S["쿠버네티스 클러스터"]
+        S["wear-service<br/>(NodePort)"]
+        W1["wear 파드"]
+        W2["wear 파드"]
+        W3["wear 파드"]
+        S -->|"③ 분산"| W1
+        S --> W2
+        S --> W3
+    end
+    P -->|"② 노드 IP:30080"| S
+```
+
+- 사용자가 myonlinestore.com 같은 도메인 이름으로 접근하도록 DNS 서버가 노드 IP를 가리키게 설정합니다.
+- 사용자가 포트 번호를 기억하지 않아도 되도록, 80번(HTTPS는 443번) 포트의 요청을 NodePort(38080)로 전달하는 프록시 서버를 둡니다.
+- proxy-server : 80으로 받은 요청을 노드의 30080으로 전달 (Nginx, HAProxy, L4/L7 장비 등)
+  프록시를 두는 이유
+- NodePort는 기본적으로 30000~32767 범위만 쓸 수 있어 80을 바로 열 수 없습니다. 프록시가 없으면 사용자가 http://my-online-store.com:30080처럼 포트까지 입력해야 합니다. 앞에 프록시를 두면 http://my-online-store.com만으로 접속됩니다.
+- DNS에 <node-ip>:30080 주소는 도입 전 모습이고, 프록시를 둔 뒤에는 DNS가 노드 IP가 아닌 **프록시 IP**를 가리켜야 합니다.
+
+이 구성의 한계
+
+- 서비스가 늘 때마다 NodePort와 프록시 설정을 추가해야 합니다.
+- /wear, /watch 같은 경로별 분기와 SSL 인증서를 클러스터 밖에서 따로 관리해야 합니다.
+- 프록시가 한 대뿐이면 단일 장애 지점이 됩니다.
+
+```mermaid
+flowchart LR
+    U["사용자<br/>(하류, downstream)"] -->|"요청: 거슬러 올라감"| P["Nginx 프록시<br/>(기준점)"]
+    P -->|"요청"| S["wear 서버<br/>(상류, upstream)"]
+    S -.->|"응답: 흘러 내려옴"| P
+    P -.->|"응답"| U
+```
+
+### LoadBalancer로 노출
+
+Google Cloud Platform(GCP) 같은 퍼블릭 클라우드에서는 NodePort 대신 LoadBalancer 서비스를 사용할 수 있습니다. Kubernetes는 내부적으로 NodePort를 만들면서 GCP에 네트워크 로드 밸런서(Network Load Balancer) 프로비저닝을 요청합니다. GCP가 로드 밸런서에 외부 IP 주소를 할당하면, 이 주소를 DNS에 등록합니다.
+
+### 서비스가 늘어날 때의 문제
+
+사업이 커지면 기존 애플리케이션은 myonlinestore.com/wear에서 제공하고, 새로운 동영상 스트리밍 서비스는 myonlinestore.com/watch에서 제공하는 식으로 서비스가 늘어날 수 있습니다. 각 서비스를 별도의 디플로이먼트와 LoadBalancer 서비스로 운영하면 로드 밸런서가 여러 개가 되어 비용과 복잡도가 커집니다. 따라서 URL 경로에 따라 트래픽을 나누고 SSL 종료(SSL Termination)를 한곳에서 처리할 방법이 필요합니다.
+
+![프록시 서버와 NodePort 서비스가 여러 "wear" 서비스로 트래픽을 전달하는 온라인 쇼핑몰 네트워크 흐름 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871359/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Ingress/frame_140.jpg)
+
+### 인그레스의 역할
+
+인그레스는 외부에서 접근할 수 있는 단일 URL을 제공하고, URL 경로나 호스트 이름에 따라 요청을 클러스터 안의 여러 서비스로 라우팅합니다. SSL 종료도 처리합니다. 즉, Kubernetes 오브젝트로 설정하는 7계층 로드 밸런서(Layer 7 Load Balancer)라고 볼 수 있습니다.
+
+인그레스 컨트롤러 자체는 여전히 NodePort나 클라우드 로드 밸런서로 외부에 노출해야 합니다. 하지만 이 작업은 한 번만 하면 되고, 이후의 로드 밸런싱, 인증, SSL, URL 라우팅 설정은 모두 인그레스 컨트롤러에서 관리합니다.
+
+인그레스가 없다면 NGINX, HAProxy, Traefik 같은 리버스 프록시를 직접 배포하고 URL 라우팅과 SSL 인증서를 일일이 설정해야 합니다. 인그레스를 사용할 때는 다음 두 가지를 Kubernetes에 배포합니다.
+
+- **인그레스 컨트롤러(Ingress Controller)**: 실제로 트래픽을 처리하는 프록시
+- **인그레스 리소스(Ingress Resource)**: Kubernetes 오브젝트로 정의하는 라우팅 규칙
+
+![GCP 로드 밸런서로 "wear"와 "video" 서비스에 트래픽을 분산하는 온라인 쇼핑몰 로드 밸런싱 구조](https://kodekloud.com/kk-media/image/upload/v1752871360/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Ingress/frame_380.jpg)
+
+Kubernetes에는 인그레스 컨트롤러가 기본으로 포함되어 있지 않습니다. 컨트롤러 없이 인그레스 리소스만 만들면 아무 동작도 하지 않습니다. NGINX, GCE, Contour, HAProxy, Traefik, Istio 같은 컨트롤러를 먼저 배포해야 하며, 이 강의에서는 NGINX를 예로 사용합니다.
+
+## NGINX 인그레스 컨트롤러 배포
+
+NGINX 인그레스 컨트롤러는 클러스터의 인그레스 리소스를 감시하다가 변경 사항에 맞춰 자신의 설정을 조정합니다. 보통 디플로이먼트로 배포합니다.
+
+> **참고:** 원문의 YAML은 제거된 API인 `extensions/v1beta1`을 사용하므로, 아래 예제는 모두 현재 API(`apps/v1`, `networking.k8s.io/v1`)로 바꿨습니다. 컨트롤러 이미지 `0.21.0`은 원문 그대로 둔 구버전이며 최신 클러스터에서는 동작하지 않으므로, 컨트롤러 예제는 구조를 이해하는 용도로만 보세요. 커뮤니티 프로젝트인 ingress-nginx는 2026년 3월에 유지보수가 종료되었으므로, 새로 구축할 때는 다른 컨트롤러나 Gateway API를 검토하는 것이 좋습니다.
+
+### 1단계: 기본 디플로이먼트
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-ingress-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      name: nginx-ingress
+  template:
+    metadata:
+      labels:
+        name: nginx-ingress
+    spec:
+      containers:
+        - name: nginx-ingress-controller
+          image: quay.io/kubernetes-ingress-controller/nginx-ingress-controller:0.21.0
+          args:
+            - /nginx-ingress-controller
+```
+
+Kubernetes용으로 빌드된 이미지를 사용해 NGINX 인그레스 컨트롤러 레플리카를 하나 만들고, 파드에 레이블을 붙입니다.
+
+### 2단계: 컨피그맵 연결
+
+로그 경로나 SSL 설정 같은 설정 데이터를 컨테이너 이미지와 분리하려면 컨피그맵(ConfigMap)을 만들고 컨트롤러 인자로 참조합니다.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-configuration
+```
+
+```yaml
+args:
+  - /nginx-ingress-controller
+  - --configmap=$(POD_NAMESPACE)/nginx-configuration
+```
+
+### 3단계: 환경 변수, 포트, 서비스 어카운트 추가
+
+컨트롤러에는 파드 이름과 네임스페이스를 담은 환경 변수가 필요하고, 80번과 443번 포트도 열어야 합니다. 완성된 디플로이먼트는 다음과 같습니다.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-ingress-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      name: nginx-ingress
+  template:
+    metadata:
+      labels:
+        name: nginx-ingress
+    spec:
+      serviceAccountName: nginx-ingress-serviceaccount
+      containers:
+        - name: nginx-ingress-controller
+          image: quay.io/kubernetes-ingress-controller/nginx-ingress-controller:0.21.0
+          args:
+            - /nginx-ingress-controller
+            - --configmap=$(POD_NAMESPACE)/nginx-configuration
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: http
+              containerPort: 80
+            - name: https
+              containerPort: 443
+```
+
+컨트롤러를 외부에 노출할 NodePort 서비스를 만듭니다.
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-ingress
+spec:
+  type: NodePort
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+      name: http
+    - port: 443
+      targetPort: 443
+      protocol: TCP
+      name: https
+  selector:
+    name: nginx-ingress
+```
+
+컨트롤러가 클러스터를 감시할 때 사용할 서비스 어카운트(ServiceAccount)를 만듭니다.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nginx-ingress-serviceaccount
+```
+
+> **참고:** 서비스 어카운트는 만들기만 해서는 권한이 생기지 않습니다. 원문에는 빠져 있지만, 디플로이먼트의 `serviceAccountName`으로 연결하고(위 예제에 추가함), 인그레스, 서비스, 시크릿 등을 조회할 수 있는 롤(Role)/클러스터 롤(ClusterRole)과 바인딩도 만들어야 합니다.
+
+정리하면 컨트롤러 배포에는 디플로이먼트, 서비스, 컨피그맵, 서비스 어카운트(및 RBAC 권한)가 함께 필요합니다. 배포가 끝나면 컨트롤러는 인그레스 리소스를 계속 감시하면서 설정을 동적으로 조정합니다.
+
+## 인그레스 리소스 설정
+
+인그레스 리소스는 외부 트래픽을 클러스터 안의 서비스로 보내는 라우팅 규칙을 정의합니다. 규칙은 URL 경로나 도메인 이름(호스트)을 기준으로 만들 수 있습니다.
+
+`extensions/v1beta1`과 `networking.k8s.io/v1`은 필드 구조가 다르므로, 오래된 예제를 볼 때 주의해야 합니다.
+
+| 이전 (`extensions/v1beta1`) | 현재 (`networking.k8s.io/v1`)                                 |
+| --------------------------- | ------------------------------------------------------------- |
+| `spec.backend`              | `spec.defaultBackend`                                         |
+| `serviceName: wear-service` | `service.name: wear-service`                                  |
+| `servicePort: 80`           | `service.port.number: 80`                                     |
+| `pathType` 선택             | `pathType` 필수 (`Prefix`, `Exact`, `ImplementationSpecific`) |
+
+### 기본 인그레스 리소스
+
+모든 트래픽을 하나의 백엔드 서비스로 보내는 간단한 구성입니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-wear
+spec:
+  defaultBackend:
+    service:
+      name: wear-service
+      port:
+        number: 80
+```
+
+들어오는 모든 트래픽을 `wear-service`의 80번 포트로 보냅니다.
+
+> **참고:** 클러스터에 기본 IngressClass가 없다면 `spec.ingressClassName`(예: `nginx`)으로 이 리소스를 처리할 컨트롤러를 지정해야 합니다. 아래 예제에도 똑같이 적용됩니다.
+
+### URL 경로 기반 라우팅
+
+`/wear`와 `/watch` 트래픽을 서로 다른 서비스로 보내려면 규칙에 경로를 각각 정의합니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-wear-watch
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /wear
+            pathType: Prefix
+            backend:
+              service:
+                name: wear-service
+                port:
+                  number: 80
+          - path: /watch
+            pathType: Prefix
+            backend:
+              service:
+                name: watch-service
+                port:
+                  number: 80
+```
+
+하나의 규칙이 도메인(예: myonlinestore.com)의 트래픽을 처리하고, URL 경로에 따라 알맞은 백엔드로 요청을 보냅니다. `host`를 지정하지 않았으므로 이 규칙은 모든 호스트 이름에 적용됩니다.
+
+`kubectl create -f`로 리소스를 만든 뒤 다음 명령으로 규칙과 백엔드 설정을 확인합니다.
+
+```bash
+kubectl describe ingress ingress-wear-watch
+```
+
+### 도메인 이름 기반 라우팅
+
+URL 경로 대신 호스트 이름으로 트래픽을 나누려면 `host` 필드를 사용해 규칙을 따로 정의합니다.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-wear-watch
+spec:
+  rules:
+    - host: wear.my-online-store.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wear-service
+                port:
+                  number: 80
+    - host: watch.my-online-store.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: watch-service
+                port:
+                  number: 80
+```
+
+`wear.my-online-store.com` 트래픽은 `wear-service`로, `watch.my-online-store.com` 트래픽은 `watch-service`로 전달됩니다. 필요하면 호스트마다 경로를 여러 개 설정할 수도 있습니다.
+
+### 기본 백엔드 (Default Backend)
+
+사용자가 어떤 규칙과도 일치하지 않는 URL(예: myonlinestore.com/listen)에 접근할 때를 대비해, 사용자 지정 404 페이지나 메시지를 보여주는 기본 백엔드를 지정할 수 있습니다.
+
+## 요약
+
+인그레스는 외부 접근을 한곳에서 간단하게 관리하는 방법을 제공합니다. 호스트나 URL 기반 라우팅과 SSL 종료를 처리하고, 여러 로드 밸런서를 관리하는 복잡함을 줄여 줍니다. 컨트롤러와 리소스를 Kubernetes 오브젝트로 정의하므로 배포, 유지보수, 확장도 쉬워집니다.
+
+![Google Cloud Platform에서 "wear"와 "video" 서비스로 로드 밸런싱하는 인그레스 아키텍처](https://kodekloud.com/kk-media/image/upload/v1752871361/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Ingress/frame_440.jpg)
+
+이 글에서는 인그레스를 설정하는 두 가지 방식을 비교했습니다.
+
+- **URL로 분리**: 하나의 규칙 안에 여러 경로를 정의합니다.
+- **도메인 이름으로 분리**: 호스트마다 별도의 규칙을 정의합니다.
+
+![온라인 쇼핑몰의 "wear", "watch", "returns", "support" URL 경로와 규칙을 보여주는 다이어그램](https://kodekloud.com/kk-media/image/upload/v1752871362/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Ingress/frame_1000.jpg)
+
+!["/wear", "/watch", "/support" 같은 경로를 규칙별로 분류해 URL별 인그레스 리소스 규칙을 정리한 그림](https://kodekloud.com/kk-media/image/upload/v1752871363/notes-assets/images/Certified-Kubernetes-Security-Specialist-CKS-Ingress/frame_1030.jpg)
+
+# Ingress rewrite-target (NGINX Ingress Controller)
+
+## 한 줄 요약
+
+사용자가 입력한 경로(`/watch`)를 백엔드 앱이 아는 경로(`/`)로 바꿔서 전달하는 옵션
+
+## 왜 필요한가
+
+- `/watch`, `/wear`는 **Ingress에서 앱을 구분하려고 만든 경로**이다.
+- 앱 자체는 `/`에서만 페이지를 제공하고 `/watch`, `/wear`는 모른다.
+- 경로를 그대로 넘기면 앱이 `404 Not Found`를 반환한다.
+
+| 사용자 요청 | rewrite 없음                | rewrite 있음            |
+| ----------- | --------------------------- | ----------------------- |
+| `/watch`    | `watch-service/watch` → 404 | `watch-service/` → 정상 |
+| `/wear`     | `wear-service/wear` → 404   | `wear-service/` → 정상  |
+
+```mermaid
+flowchart LR
+    U["사용자"] -->|"/watch"| I["Ingress Controller<br/>rewrite-target: /"]
+    U -->|"/wear"| I
+    I -->|"/"| A["watch-service"]
+    I -->|"/"| B["wear-service"]
+```
+
+## 방법 1. 고정 경로로 변경
+
+`/pay`로 들어온 요청을 `/`로 전달
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: test-ingress
+  namespace: critical-space
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /pay
+            pathType: Prefix
+            backend:
+              service:
+                name: pay-service
+                port:
+                  number: 8282
+```
+
+> [!warning] 하위 경로가 사라짐
+> 일치한 부분만이 아니라 경로 전체가 `/`로 바뀐다.
+> `/pay/card/1` → `/`
+
+## 방법 2. 하위 경로 유지 (정규식)
+
+`/something` 뒤의 경로를 살려서 전달
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rewrite
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+spec:
+  rules:
+    - host: rewrite.bar.com
+      http:
+        paths:
+          - path: /something(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: http-svc
+                port:
+                  number: 80
+```
+
+- `$1` = `(/|$)` : `/` 또는 경로의 끝
+- `$2` = `(.*)` : 그 뒤의 나머지 경로
+
+| 사용자 요청      | 앱에 전달되는 경로 |
+| ---------------- | ------------------ |
+| `/something`     | `/`                |
+| `/something/`    | `/`                |
+| `/something/new` | `/new`             |
+
+## 어떤 방법을 쓸까
+
+| 상황                                         | 선택   |
+| -------------------------------------------- | ------ |
+| 앱이 `/` 페이지 하나만 제공                  | 방법 1 |
+| 앱에 하위 경로(`/card/1`, `/css/...`)가 있음 | 방법 2 |
+
+## 주의할 점
+
+- annotation은 **Ingress 리소스 전체**에 적용된다. 경로마다 다르게 하려면 Ingress를 나눈다.
+- `nginx.ingress.kubernetes.io/...`는 NGINX Ingress Controller 전용이다. 다른 컨트롤러에서는 동작하지 않는다.
+- 정규식 경로에는 `pathType: ImplementationSpecific`을 쓴다.
+
+## 참고
+
+- [NGINX Ingress 예제](https://kubernetes.github.io/ingress-nginx/examples/)
+- [Rewrite 예제](https://kubernetes.github.io/ingress-nginx/examples/rewrite/)
